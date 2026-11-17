@@ -46,4 +46,4 @@ test-results/
 playwright-report/
 usage.txt
 hauntview-*
-config.bat
+.env
