@@ -2,7 +2,7 @@
 
 **See what breaks before your users do.**
 
-HauntView photographs your website under 25 different conditions — mobile layout, JavaScript disabled, images blocked, fonts failing, offline, broken links, missing security headers, and more. Every finding carries proof. The tool refuses to flag a defect it cannot prove.
+HauntView photographs your website under 29 different conditions — mobile layout, JavaScript disabled, images blocked, fonts failing, offline, broken links, missing security headers, and more. Every finding carries proof. The tool refuses to flag a defect it cannot prove.
 
 ---
 
@@ -51,7 +51,7 @@ pnpm mcp       # MCP server (stdio) for Kiro integration
 
 ## Kiro Power Installation
 
-HauntView is packaged as an installable **Kiro Power** under [`power/`](power/) following the Agent Plugins specification. It bundles all 25 testing profile tools, specialized skills (`haunt-a-website`, `exorcise-findings`, `setup`), and automatic conversational activation keywords.
+HauntView is packaged as an installable **Kiro Power** under [`power/`](power/) following the Agent Plugins specification. It bundles all 29 testing profile tools, specialized skills (`haunt-a-website`, `exorcise-findings`, `setup`), and automatic conversational activation keywords.
 
 ### Option A: Install as a Custom Power (Recommended)
 
@@ -96,7 +96,7 @@ Then ask Kiro in chat:
 ## Project Status
 
 - **Phase 1** ✅ Core infrastructure: contracts, BrowserPool, ScreenshotManager, FindingClassifier, ProfileManager, VisualDiff, SQLite storage, safety validation.
-- **Phase 2** ✅ All 25 testing profiles implemented and verified with Jest unit tests.
+- **Phase 2** ✅ All 29 testing profiles implemented and verified with Jest unit tests.
 - **Phase 3** ✅ Official CLI (`haunt` / `hauntview`), interactive setup wizard, doctor diagnostic, and opt-in profile concurrency.
 - **Phase 4** ✅ Comprehensive documentation, auto-versioning pre-commit hook, and architecture references.
 - **Current Test Suite:** **39 Jest test suites, 211 tests — 100% passing.**
@@ -116,7 +116,7 @@ Then ask Kiro in chat:
 ┌────────────────────────────────────▼───────────────────────────────────┐
 │                                 CORE                                   │
 │   Orchestrator (`HauntViewEngine`)      Concurrency Resolver          │
-│   System Capability Evaluator           25 Resilience Profiles         │
+│   System Capability Evaluator           29 Resilience Profiles         │
 │   BrowserPool (Playwright)              FindingClassifier             │
 │   ScreenshotManager                     VisualDiff (pixelmatch)       │
 │   ReportFactory (HTML/MD/Zip)           Safety & SSRF Validator      │
@@ -158,7 +158,7 @@ HauntView intentionally separates storage based on environment:
 
 HauntView includes an opt-in concurrency engine that executes browser rites in parallel using a bounded worker pool:
 
-| Execution Mode           | Concurrency Amount | Duration (25 Profiles) | Memory Footprint   |
+| Execution Mode           | Concurrency Amount | Duration (29 Profiles) | Memory Footprint   |
 | :----------------------- | :----------------- | :--------------------- | :----------------- |
 | **Sequential (Default)** | 1 (off)            | ~70 – 80s              | ~600 MB peak       |
 | **Concurrent (Optimal)** | 2 – 4 workers      | **~25 – 30s**          | ~1.5 – 2.5 GB peak |
@@ -180,7 +180,7 @@ To prevent system freezing or OOM conditions, HauntView calculates safe hardware
 
 ### ⚠️ Hosted Service Notice (`hauntview.onrender.com`)
 
-HauntView's public demo instance runs on Render's **$7/month Starter plan with 0.5 vCPU and 512 MB RAM** (Render's free tier provides only 0.1 CPU, so we use the paid Starter tier to provide dedicated 0.5 CPU). Concurrency is strictly **disabled** on the hosted instance to protect container stability. Requests to `/api/test` with concurrency enabled are rejected with HTTP 400. Full 25-rite runs take ~70 seconds on Render. For fast concurrent testing (~20s), please [install the CLI](#option-1-official-cli-haunt) or run locally via MCP.
+HauntView's public demo instance runs on Render's **$7/month Starter plan with 0.5 vCPU and 512 MB RAM** (Render's free tier provides only 0.1 CPU, so we use the paid Starter tier to provide dedicated 0.5 CPU). Concurrency is strictly **disabled** on the hosted instance to protect container stability. Requests to `/api/test` with concurrency enabled are rejected with HTTP 400. Full 29-rite runs take ~70 seconds on Render. For fast concurrent testing (~20s), please [install the CLI](#option-1-official-cli-haunt) or run locally via MCP.
 
 See [`docs/CONCURRENCY.md`](file:///home/japheth/Desktop/hauntview/docs/CONCURRENCY.md) for full details.
 
@@ -220,7 +220,7 @@ HauntView provides full, first-class support for both Windows and Unix operating
 
 ---
 
-## 25 Testing Profiles
+## 29 Testing Profiles
 
 ### Device Testing (5 legacy + 3 canonical)
 
@@ -234,6 +234,12 @@ HauntView provides full, first-class support for both Windows and Unix operating
 | `mobile` _(canonical)_  | 390×844   | Canonical mobile rite                                   |
 | `tablet` _(canonical)_  | 820×1180  | Canonical tablet rite                                   |
 | `desktop` _(canonical)_ | 1280×800  | Canonical desktop rite                                  |
+
+### Performance (1)
+
+| ID            | What it checks                                     |
+| :------------ | :------------------------------------------------- |
+| `performance` | FCP, LCP, CLS, load times, resource waterfall       |
 
 ### Accessibility (4)
 
@@ -339,7 +345,7 @@ hauntview/
 │   │   ├── browser-pool.ts     # Playwright pool
 │   │   ├── screenshot-manager.ts
 │   │   ├── finding-classifier.ts
-│   │   ├── profile-manager.ts  # 25 profiles configured
+│   │   ├── profile-manager.ts  # 29 profiles configured
 │   │   ├── visual-diff.ts      # pixelmatch ectoplasm diff
 │   │   ├── report-store.ts     # SQLite persistence
 │   │   ├── system-capability.ts # Hardware assessment & heuristic
@@ -352,7 +358,7 @@ hauntview/
 │   │   ├── doctor.ts           # haunt doctor diagnostic
 │   │   ├── browsers.ts         # Playwright browser verification
 │   │   └── config.ts           # Persistent config store
-│   ├── profiles/               # 25 profile implementations
+│   ├── profiles/               # 29 profile implementations
 │   ├── reports/                # HTML, Markdown, and Zip export pipeline
 │   ├── mcp/                    # MCP server (stdio / SSE)
 │   └── engine.ts               # Master orchestrator with settled pool

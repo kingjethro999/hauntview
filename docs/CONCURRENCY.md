@@ -6,11 +6,11 @@ HauntView features an opt-in, hardware-aware profile concurrency engine designed
 
 ## 1. Overview & Performance
 
-By default, HauntView executes rites **sequentially** (one browser profile after another). Running all 25 profiles sequentially provides reliable execution on constrained hardware, but takes approximately **70–80 seconds** on standard web pages.
+By default, HauntView executes rites **sequentially** (one browser profile after another). Running all 29 profiles sequentially provides reliable execution on constrained hardware, but takes approximately **70–80 seconds** on standard web pages.
 
 With profile concurrency enabled, independent browser contexts run in parallel across a bounded worker pool:
 
-| Execution Mode           | Concurrency Amount | Approximate Full Run Duration (25 Profiles) | Memory Footprint   |
+| Execution Mode           | Concurrency Amount | Approximate Full Run Duration (29 Profiles) | Memory Footprint   |
 | :----------------------- | :----------------- | :------------------------------------------ | :----------------- |
 | **Sequential (Default)** | 1 (off)            | ~70 – 80 seconds                            | ~600 MB peak       |
 | **Concurrent (Optimal)** | 2 – 4 workers      | **~25 – 30 seconds**                        | ~1.5 – 2.5 GB peak |
@@ -108,7 +108,7 @@ To ensure uptime and stability:
 3. **Engine Fallback:**
    The core engine forces `concurrency = false` whenever running on a hosted environment, unless the operator explicitly overrides it with `HAUNT_ALLOW_CONCURRENCY=1`.
 4. **Web UI Notice:**
-   The web test launcher automatically detects hosted mode and displays an informative banner explaining that full 25-rite runs take ~70 seconds and recommending the CLI for high-speed local runs.
+   The web test launcher automatically detects hosted mode and displays an informative banner explaining that full 29-rite runs take ~70 seconds and recommending the CLI for high-speed local runs.
 
 ---
 

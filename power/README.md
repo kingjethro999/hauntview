@@ -1,6 +1,6 @@
 # HauntView — Kiro Power
 
-Installable capability for Kiro to run 25 website resilience, accessibility, failure-mode, and visual regression testing profiles directly from conversational prompts.
+Installable capability for Kiro to run 29 website resilience, accessibility, failure-mode, and visual regression testing profiles directly from conversational prompts.
 
 ## Installation
 

@@ -2,7 +2,7 @@
 
 ## Project Overview
 
-HauntView is a local web testing engine for the Kiroween 2026 hackathon that provides 16 automated testing profiles for comprehensive web application validation.
+HauntView is a local web testing engine for the Kiroween 2026 hackathon that provides 29 automated testing profiles for comprehensive web application validation.
 
 **Status**: Spec-driven development complete. Ready for implementation.
 
@@ -46,12 +46,12 @@ Complete specification for the application architecture, core infrastructure, an
 
 ### 2. HauntView Testing Profiles Spec (`hauntview-testing-profiles`)
 
-Comprehensive specification for all 16 testing profiles/checks.
+Comprehensive specification for all 29 testing profiles/checks.
 
 **Documents**:
 
-- **requirements.md** (42KB) - Detailed requirements for 16 profiles
-  - 16 profile requirements (one per check)
+- **requirements.md** (42KB) - Detailed requirements for 29 profiles
+  - 29 profile requirements (one per check)
   - 9 supporting requirements (registry, configuration, etc.)
   - 220+ acceptance criteria in EARS format
   - Severity level definitions
@@ -83,7 +83,7 @@ Comprehensive specification for all 16 testing profiles/checks.
 
 ## Key Specifications
 
-### The 16 Testing Profiles
+### The 29 Testing Profiles
 
 | #   | Profile             | Category      | Purpose                            |
 | --- | ------------------- | ------------- | ---------------------------------- |
@@ -104,10 +104,12 @@ Comprehensive specification for all 16 testing profiles/checks.
 | 15  | Reduced Motion      | Analysis      | prefers-reduced-motion compliance  |
 | 16  | Full Test Suite     | Orchestration | Runs all 15 profiles               |
 
+> **Note:** The original spec defined 16 canonical profiles. Implementation expanded to 29 profiles total (16 canonical + 13 additional device/browser/i18n variants) as listed in the README.
+
 ### Core Features
 
 ✅ **Local-Only Execution** - No external API calls, all testing on user's machine
-✅ **16 Automated Checks** - Comprehensive testing across 4 categories
+✅ **29 Automated Checks** - Comprehensive testing across 6 categories
 ✅ **MCP Integration** - Expose testing tools to Kiro for programmatic access
 ✅ **Detailed Findings** - Severity levels, locations, evidence, recommendations
 ✅ **Screenshot Comparisons** - Visual diffs between baseline and current
@@ -192,10 +194,10 @@ hauntview/
 - **Total Spec Documents**: 4 (2 specs × 2 documents each)
 - **Total Words**: ~150,000+ across all specs
 - **Total Tasks**: 216+ implementation tasks
-- **Total Requirements**: 25 (core) + 16 (profiles) + 9 (supporting) = 50+
+- **Total Requirements**: 25 (core) + 29 (profiles) + 9 (supporting) = 63+
 - **Acceptance Criteria**: 220+ in EARS format
 - **Correctness Properties**: 20 (for formal validation)
-- **Testing Profiles**: 16 fully specified
+- **Testing Profiles**: 29 implemented (16 canonical + 13 device/browser/i18n variants)
 
 ## Kiro Contribution
 

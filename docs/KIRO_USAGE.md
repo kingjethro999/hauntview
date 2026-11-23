@@ -11,7 +11,7 @@ surprising during the build.
 | ID  | Spec folder                  | Workflow           | Status | Notes                                                        |
 | --- | ---------------------------- | ------------------ | ------ | ------------------------------------------------------------ |
 | S01 | `hauntview-core`             | Design-first       | Closed | Core orchestrator, visual diff, browser pool, and storage    |
-| S02 | `hauntview-testing-profiles` | Requirements-first | Closed | 25 automated testing profiles + 27 unit/property test suites |
+| S02 | `hauntview-testing-profiles` | Requirements-first | Closed | 29 automated testing profiles + 39 unit/property test suites |
 | S03 | `hauntview-ui-design`        | Design-first       | Closed | Victorian parlour design system, The Veil, Haunted House     |
 | S04 | `medium-mcp-server`          | Requirements-first | Closed | Stdio transport, 5 tools, dynamic profile enumeration        |
 | S05 | `submission-kit`             | Requirements-first | Closed | Presubmit audit passing (11/11), demo script                 |
@@ -86,7 +86,7 @@ traceable to at least one test name.)_
 | Spec                         | Closed date | Notes                                                     |
 | ---------------------------- | ----------- | --------------------------------------------------------- |
 | `hauntview-core`             | 2026-11-03  | Core engine, URL safety, SQLite database, pixelmatch diff |
-| `hauntview-testing-profiles` | 2026-11-03  | All 25 profiles implemented; 27 Jest test suites passing  |
+| `hauntview-testing-profiles` | 2026-11-03  | All 29 profiles implemented; 39 Jest test suites passing  |
 | `hauntview-ui-design`        | 2026-11-03  | Parlour UI, The Veil slider, Haunted House, design tokens |
 | `medium-mcp-server`          | 2026-11-03  | MCP server (stdio), 5 tools, dynamic profile enumeration  |
 | `submission-kit`             | 2026-11-03  | presubmit.mjs passing 11/11 checks, demo script           |
