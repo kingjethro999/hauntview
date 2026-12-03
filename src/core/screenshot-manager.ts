@@ -18,11 +18,34 @@ interface StoredScreenshot {
 
 export class ScreenshotManager {
   private screenshotDir: string;
+  private maxCachedBuffers: number;
   private screenshots: Map<string, StoredScreenshot> = new Map();
   private hashIndex: Map<string, string[]> = new Map(); // hash -> filenames
 
-  constructor(screenshotDir: string = '.hauntview/screenshots') {
+  constructor(screenshotDir: string = '.hauntview/screenshots', maxCachedBuffers: number = 64) {
     this.screenshotDir = screenshotDir;
+    this.maxCachedBuffers = Math.max(1, maxCachedBuffers);
+  }
+
+  private resolveSafePath(fileName: string): string {
+    const baseDir = path.resolve(this.screenshotDir);
+    const resolved = path.resolve(baseDir, fileName);
+    if (!resolved.startsWith(`${baseDir}${path.sep}`)) {
+      throw new Error(`Screenshot path escapes storage directory: "${fileName}"`);
+    }
+    return resolved;
+  }
+
+  private cacheScreenshot(fileName: string, entry: StoredScreenshot): void {
+    if (this.screenshots.has(fileName)) {
+      this.screenshots.delete(fileName);
+    }
+    this.screenshots.set(fileName, entry);
+    while (this.screenshots.size > this.maxCachedBuffers) {
+      const oldestKey = this.screenshots.keys().next().value;
+      if (oldestKey === undefined) break;
+      this.screenshots.delete(oldestKey);
+    }
   }
 
   /**
@@ -64,7 +87,7 @@ export class ScreenshotManager {
    * Store screenshot on disk
    */
   async storeScreenshot(metadata: ScreenshotMetadata, buffer: Buffer): Promise<void> {
-    const filePath = path.join(this.screenshotDir, metadata.fileName);
+    const filePath = this.resolveSafePath(metadata.fileName);
 
     try {
       // Ensure subdirectory exists
@@ -73,8 +96,8 @@ export class ScreenshotManager {
       // Write screenshot
       await fs.writeFile(filePath, buffer);
 
-      // Store in memory index
-      this.screenshots.set(metadata.fileName, {
+      // Store in bounded memory index
+      this.cacheScreenshot(metadata.fileName, {
         metadata,
         buffer,
         hash: metadata.hash,
@@ -84,7 +107,10 @@ export class ScreenshotManager {
       if (!this.hashIndex.has(metadata.hash)) {
         this.hashIndex.set(metadata.hash, []);
       }
-      this.hashIndex.get(metadata.hash)!.push(metadata.fileName);
+      const indexed = this.hashIndex.get(metadata.hash)!;
+      if (!indexed.includes(metadata.fileName)) {
+        indexed.push(metadata.fileName);
+      }
     } catch (error) {
       throw new Error(`Failed to store screenshot: ${error}`);
     }
@@ -100,8 +126,8 @@ export class ScreenshotManager {
     }
 
     // Try to load from disk
-    const filePath = path.join(this.screenshotDir, fileName);
     try {
+      const filePath = this.resolveSafePath(fileName);
       const buffer = await fs.readFile(filePath);
       const hash = this.hashBuffer(buffer);
 
@@ -114,7 +140,7 @@ export class ScreenshotManager {
         hash,
       };
 
-      this.screenshots.set(fileName, {
+      this.cacheScreenshot(fileName, {
         metadata,
         buffer,
         hash,
@@ -197,8 +223,8 @@ export class ScreenshotManager {
   }
 
   private async loadStoredScreenshot(fileName: string): Promise<StoredScreenshot | null> {
-    const filePath = path.join(this.screenshotDir, fileName);
     try {
+      const filePath = this.resolveSafePath(fileName);
       const buffer = await fs.readFile(filePath);
       const hash = this.hashBuffer(buffer);
       const metadata: ScreenshotMetadata = {
@@ -210,7 +236,7 @@ export class ScreenshotManager {
         hash,
       };
       const stored = { metadata, buffer, hash };
-      this.screenshots.set(fileName, stored);
+      this.cacheScreenshot(fileName, stored);
       return stored;
     } catch {
       return null;
@@ -228,12 +254,18 @@ export class ScreenshotManager {
       const files = await fs.readdir(this.screenshotDir, { recursive: true });
 
       for (const file of files) {
-        const filePath = path.join(this.screenshotDir, String(file));
+        const rel = String(file);
+        const filePath = path.join(this.screenshotDir, rel);
         const stat = await fs.stat(filePath);
+
+        if (!stat.isFile()) {
+          continue;
+        }
 
         if (now - stat.mtimeMs > maxAgeMs) {
           await fs.unlink(filePath);
-          this.screenshots.delete(String(file));
+          this.screenshots.delete(rel);
+          this.screenshots.delete(rel.replace(/\\/g, '/'));
           removedCount++;
         }
       }

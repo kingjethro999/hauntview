@@ -4,7 +4,7 @@
 import { Command } from "commander";
 
 // src/version.ts
-var VERSION = "0.4.1";
+var VERSION = "0.4.2";
 
 // src/cli/runner.ts
 import * as fs8 from "fs";
@@ -1111,10 +1111,30 @@ import * as crypto2 from "crypto";
 import { PNG } from "pngjs";
 var ScreenshotManager = class {
   // hash -> filenames
-  constructor(screenshotDir = ".hauntview/screenshots") {
+  constructor(screenshotDir = ".hauntview/screenshots", maxCachedBuffers = 64) {
     this.screenshots = /* @__PURE__ */ new Map();
     this.hashIndex = /* @__PURE__ */ new Map();
     this.screenshotDir = screenshotDir;
+    this.maxCachedBuffers = Math.max(1, maxCachedBuffers);
+  }
+  resolveSafePath(fileName) {
+    const baseDir = path.resolve(this.screenshotDir);
+    const resolved = path.resolve(baseDir, fileName);
+    if (!resolved.startsWith(`${baseDir}${path.sep}`)) {
+      throw new Error(`Screenshot path escapes storage directory: "${fileName}"`);
+    }
+    return resolved;
+  }
+  cacheScreenshot(fileName, entry) {
+    if (this.screenshots.has(fileName)) {
+      this.screenshots.delete(fileName);
+    }
+    this.screenshots.set(fileName, entry);
+    while (this.screenshots.size > this.maxCachedBuffers) {
+      const oldestKey = this.screenshots.keys().next().value;
+      if (oldestKey === void 0) break;
+      this.screenshots.delete(oldestKey);
+    }
   }
   /**
    * Initialize screenshot directory
@@ -1145,11 +1165,11 @@ var ScreenshotManager = class {
    * Store screenshot on disk
    */
   async storeScreenshot(metadata, buffer) {
-    const filePath = path.join(this.screenshotDir, metadata.fileName);
+    const filePath = this.resolveSafePath(metadata.fileName);
     try {
       await fs.mkdir(path.dirname(filePath), { recursive: true });
       await fs.writeFile(filePath, buffer);
-      this.screenshots.set(metadata.fileName, {
+      this.cacheScreenshot(metadata.fileName, {
         metadata,
         buffer,
         hash: metadata.hash
@@ -1157,7 +1177,10 @@ var ScreenshotManager = class {
       if (!this.hashIndex.has(metadata.hash)) {
         this.hashIndex.set(metadata.hash, []);
       }
-      this.hashIndex.get(metadata.hash).push(metadata.fileName);
+      const indexed = this.hashIndex.get(metadata.hash);
+      if (!indexed.includes(metadata.fileName)) {
+        indexed.push(metadata.fileName);
+      }
     } catch (error) {
       throw new Error(`Failed to store screenshot: ${error}`);
     }
@@ -1170,8 +1193,8 @@ var ScreenshotManager = class {
     if (stored) {
       return stored.metadata;
     }
-    const filePath = path.join(this.screenshotDir, fileName);
     try {
+      const filePath = this.resolveSafePath(fileName);
       const buffer = await fs.readFile(filePath);
       const hash = this.hashBuffer(buffer);
       const metadata = {
@@ -1182,7 +1205,7 @@ var ScreenshotManager = class {
         fileName,
         hash
       };
-      this.screenshots.set(fileName, {
+      this.cacheScreenshot(fileName, {
         metadata,
         buffer,
         hash
@@ -1243,8 +1266,8 @@ var ScreenshotManager = class {
     }
   }
   async loadStoredScreenshot(fileName) {
-    const filePath = path.join(this.screenshotDir, fileName);
     try {
+      const filePath = this.resolveSafePath(fileName);
       const buffer = await fs.readFile(filePath);
       const hash = this.hashBuffer(buffer);
       const metadata = {
@@ -1256,7 +1279,7 @@ var ScreenshotManager = class {
         hash
       };
       const stored = { metadata, buffer, hash };
-      this.screenshots.set(fileName, stored);
+      this.cacheScreenshot(fileName, stored);
       return stored;
     } catch {
       return null;
@@ -1271,11 +1294,16 @@ var ScreenshotManager = class {
     try {
       const files = await fs.readdir(this.screenshotDir, { recursive: true });
       for (const file of files) {
-        const filePath = path.join(this.screenshotDir, String(file));
+        const rel = String(file);
+        const filePath = path.join(this.screenshotDir, rel);
         const stat2 = await fs.stat(filePath);
+        if (!stat2.isFile()) {
+          continue;
+        }
         if (now - stat2.mtimeMs > maxAgeMs) {
           await fs.unlink(filePath);
-          this.screenshots.delete(String(file));
+          this.screenshots.delete(rel);
+          this.screenshots.delete(rel.replace(/\\/g, "/"));
           removedCount++;
         }
       }
@@ -2820,8 +2848,8 @@ async function navigateResilient(page, url, options = {}) {
     try {
       await Promise.race([
         page.waitForLoadState("load", { timeout: settleTimeout }),
-        new Promise((resolve3) => {
-          timer = setTimeout(resolve3, settleTimeout);
+        new Promise((resolve4) => {
+          timer = setTimeout(resolve4, settleTimeout);
         })
       ]);
     } catch {
@@ -3110,7 +3138,7 @@ var DesktopProfile = class {
     try {
       await navigateResilient(page, url);
       const clsValue = await page.evaluate(() => {
-        return new Promise((resolve3) => {
+        return new Promise((resolve4) => {
           let cls = 0;
           const observer = new PerformanceObserver((entryList) => {
             for (const entry of entryList.getEntries()) {
@@ -3122,7 +3150,7 @@ var DesktopProfile = class {
           observer.observe({ type: "layout-shift", buffered: true });
           setTimeout(() => {
             observer.disconnect();
-            resolve3(cls);
+            resolve4(cls);
           }, 3e3);
         });
       });
@@ -3677,7 +3705,7 @@ var Desktop4KProfile = class {
         );
       }
       const clsValue = await page.evaluate(() => {
-        return new Promise((resolve3) => {
+        return new Promise((resolve4) => {
           let cls = 0;
           try {
             const observer = new PerformanceObserver((entryList) => {
@@ -3690,10 +3718,10 @@ var Desktop4KProfile = class {
             observer.observe({ type: "layout-shift", buffered: true });
             setTimeout(() => {
               observer.disconnect();
-              resolve3(cls);
+              resolve4(cls);
             }, 1500);
           } catch {
-            resolve3(0);
+            resolve4(0);
           }
         });
       });
@@ -3802,7 +3830,7 @@ var ConsoleErrorsProfile = class {
       await navigateResilient(page, url);
       await page.waitForTimeout(2e3);
       const swErrors = await page.evaluate(() => {
-        return new Promise((resolve3) => {
+        return new Promise((resolve4) => {
           const errors = [];
           if ("serviceWorker" in navigator) {
             navigator.serviceWorker.getRegistrations().then((registrations) => {
@@ -3811,10 +3839,10 @@ var ConsoleErrorsProfile = class {
                   errors.push("Service Worker installation failed");
                 }
               });
-              resolve3(errors);
+              resolve4(errors);
             });
           } else {
-            resolve3([]);
+            resolve4([]);
           }
         });
       });
@@ -4265,7 +4293,7 @@ var PerformanceProfile = class {
     try {
       await navigateResilient(page, url);
       const vitals = await page.evaluate(() => {
-        return new Promise((resolve3) => {
+        return new Promise((resolve4) => {
           const vitalsData = {
             fcp: null,
             lcp: null,
@@ -4308,7 +4336,7 @@ var PerformanceProfile = class {
           setTimeout(() => {
             lcpObserver.disconnect();
             clsObserver.disconnect();
-            resolve3(vitalsData);
+            resolve4(vitalsData);
           }, 3e3);
         });
       });
@@ -7959,7 +7987,7 @@ var INTER_REQUEST_DELAY_MS = 100;
 var MAX_REDIRECTS = 5;
 var REDIRECT_STATUSES = /* @__PURE__ */ new Set([301, 302, 303, 307, 308]);
 function sleep(ms) {
-  return new Promise((resolve3) => setTimeout(resolve3, ms));
+  return new Promise((resolve4) => setTimeout(resolve4, ms));
 }
 async function fetchWithSafeRedirects(startUrl, method) {
   let currentUrl = startUrl;
