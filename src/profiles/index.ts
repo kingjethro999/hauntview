@@ -26,6 +26,7 @@ export { I18nCJKProfile } from './i18n-cjk';
 export { I18nMixedProfile } from './i18n-mixed';
 
 // Browser compatibility profiles
+export { BrowserWebKitProfile } from './browser-webkit';
 export { BrowserFirefoxProfile } from './browser-firefox';
 export { BrowserEdgeProfile } from './browser-edge';
 export { BrowserLegacyProfile } from './browser-legacy';
