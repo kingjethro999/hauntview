@@ -4,11 +4,11 @@
 import { Command } from "commander";
 
 // src/version.ts
-var VERSION = "0.7.7";
+var VERSION = "0.7.8";
 
 // src/cli/runner.ts
-import * as fs10 from "fs";
-import * as path10 from "path";
+import * as fs11 from "fs";
+import * as path11 from "path";
 import { checkbox } from "@inquirer/prompts";
 
 // src/engine.ts
@@ -3435,8 +3435,8 @@ async function navigateResilient(page, url, options = {}) {
     try {
       await Promise.race([
         page.waitForLoadState("load", { timeout: settleTimeout }),
-        new Promise((resolve5) => {
-          timer = setTimeout(resolve5, settleTimeout);
+        new Promise((resolve6) => {
+          timer = setTimeout(resolve6, settleTimeout);
         })
       ]);
     } catch {
@@ -3725,7 +3725,7 @@ var DesktopProfile = class {
     try {
       await navigateResilient(page, url);
       const clsValue = await page.evaluate(() => {
-        return new Promise((resolve5) => {
+        return new Promise((resolve6) => {
           let cls = 0;
           const observer = new PerformanceObserver((entryList) => {
             for (const entry of entryList.getEntries()) {
@@ -3737,7 +3737,7 @@ var DesktopProfile = class {
           observer.observe({ type: "layout-shift", buffered: true });
           setTimeout(() => {
             observer.disconnect();
-            resolve5(cls);
+            resolve6(cls);
           }, 3e3);
         });
       });
@@ -4292,7 +4292,7 @@ var Desktop4KProfile = class {
         );
       }
       const clsValue = await page.evaluate(() => {
-        return new Promise((resolve5) => {
+        return new Promise((resolve6) => {
           let cls = 0;
           try {
             const observer = new PerformanceObserver((entryList) => {
@@ -4305,10 +4305,10 @@ var Desktop4KProfile = class {
             observer.observe({ type: "layout-shift", buffered: true });
             setTimeout(() => {
               observer.disconnect();
-              resolve5(cls);
+              resolve6(cls);
             }, 1500);
           } catch {
-            resolve5(0);
+            resolve6(0);
           }
         });
       });
@@ -4417,7 +4417,7 @@ var ConsoleErrorsProfile = class {
       await navigateResilient(page, url);
       await page.waitForTimeout(2e3);
       const swErrors = await page.evaluate(() => {
-        return new Promise((resolve5) => {
+        return new Promise((resolve6) => {
           const errors = [];
           if ("serviceWorker" in navigator) {
             navigator.serviceWorker.getRegistrations().then((registrations) => {
@@ -4426,10 +4426,10 @@ var ConsoleErrorsProfile = class {
                   errors.push("Service Worker installation failed");
                 }
               });
-              resolve5(errors);
+              resolve6(errors);
             });
           } else {
-            resolve5([]);
+            resolve6([]);
           }
         });
       });
@@ -4880,7 +4880,7 @@ var PerformanceProfile = class {
     try {
       await navigateResilient(page, url);
       const vitals = await page.evaluate(() => {
-        return new Promise((resolve5) => {
+        return new Promise((resolve6) => {
           const vitalsData = {
             fcp: null,
             lcp: null,
@@ -4944,7 +4944,7 @@ var PerformanceProfile = class {
             lcpObserver.disconnect();
             clsObserver.disconnect();
             tbtObserver.disconnect();
-            resolve5(vitalsData);
+            resolve6(vitalsData);
           }, 3e3);
         });
       });
@@ -8914,7 +8914,7 @@ var INTER_REQUEST_DELAY_MS = 100;
 var MAX_REDIRECTS = 5;
 var REDIRECT_STATUSES = /* @__PURE__ */ new Set([301, 302, 303, 307, 308]);
 function sleep(ms) {
-  return new Promise((resolve5) => setTimeout(resolve5, ms));
+  return new Promise((resolve6) => setTimeout(resolve6, ms));
 }
 async function fetchWithSafeRedirects(startUrl, method) {
   let currentUrl = startUrl;
@@ -10227,7 +10227,7 @@ var HauntViewEngine = class {
       abortErr.name = "AbortError";
       throw abortErr;
     }
-    await new Promise((resolve5, reject) => {
+    await new Promise((resolve6, reject) => {
       const cleanup = () => {
         clearTimeout(timer);
         signal?.removeEventListener("abort", onAbort);
@@ -10240,7 +10240,7 @@ var HauntViewEngine = class {
       };
       const timer = setTimeout(() => {
         cleanup();
-        resolve5();
+        resolve6();
       }, ms);
       signal?.addEventListener("abort", onAbort, { once: true });
     });
@@ -11055,9 +11055,127 @@ function getPlatformTroubleshootingAdvice() {
   return tips;
 }
 
+// src/core/project-config.ts
+import * as fs8 from "node:fs";
+import * as path8 from "node:path";
+import { z as z5 } from "zod";
+
+// src/core/quality-gate.ts
+import { z as z4 } from "zod";
+var FailOnLevelSchema = z4.enum(["error", "warning", "info", "none"]);
+var QualityGatePolicySchema = z4.object({
+  failOn: FailOnLevelSchema.default("error"),
+  maxErrors: z4.number().int().min(0).optional(),
+  maxWarnings: z4.number().int().min(0).optional(),
+  minScore: z4.number().min(0).max(100).optional(),
+  maxFailedProfiles: z4.number().int().min(0).optional()
+});
+function evaluateQualityGate(report, policyInput = {}) {
+  const policy = QualityGatePolicySchema.parse(policyInput);
+  const errors = report.summary.findingsBySeverity.error ?? 0;
+  const warnings = report.summary.findingsBySeverity.warning ?? 0;
+  const info = report.summary.findingsBySeverity.info ?? 0;
+  const failedProfiles = report.summary.failedProfiles ?? 0;
+  const score = report.summary.resilienceScore ?? calculateResilienceScore(
+    report.profileResults,
+    report.profileResults.flatMap((r) => r.findings)
+  ).score;
+  const reasons = [];
+  if (policy.failOn === "error" && errors > 0) {
+    reasons.push(`failOn=error triggered: ${errors} error finding(s)`);
+  } else if (policy.failOn === "warning" && (errors > 0 || warnings > 0)) {
+    reasons.push(`failOn=warning triggered: ${errors} error and ${warnings} warning finding(s)`);
+  } else if (policy.failOn === "info" && (errors > 0 || warnings > 0 || info > 0)) {
+    reasons.push(
+      `failOn=info triggered: ${errors} error, ${warnings} warning, ${info} info finding(s)`
+    );
+  }
+  if (policy.maxErrors !== void 0 && errors > policy.maxErrors) {
+    reasons.push(`Error count ${errors} exceeds maxErrors (${policy.maxErrors})`);
+  }
+  if (policy.maxWarnings !== void 0 && warnings > policy.maxWarnings) {
+    reasons.push(`Warning count ${warnings} exceeds maxWarnings (${policy.maxWarnings})`);
+  }
+  if (policy.minScore !== void 0 && score < policy.minScore) {
+    reasons.push(`Resilience score ${score} is below minScore (${policy.minScore})`);
+  }
+  if (policy.maxFailedProfiles !== void 0 && failedProfiles > policy.maxFailedProfiles) {
+    reasons.push(
+      `Failed profile count ${failedProfiles} exceeds maxFailedProfiles (${policy.maxFailedProfiles})`
+    );
+  }
+  return {
+    passed: reasons.length === 0,
+    reasons,
+    metrics: {
+      errors,
+      warnings,
+      info,
+      score,
+      failedProfiles
+    }
+  };
+}
+
+// src/core/project-config.ts
+var PROJECT_CONFIG_FILENAMES = ["hauntview.config.json", ".hauntviewrc.json"];
+var ProjectConfigSchema = z5.object({
+  url: z5.string().min(1).optional(),
+  profiles: z5.array(z5.string().min(1)).optional(),
+  timeout: z5.number().int().positive().max(12e4).optional(),
+  retries: z5.number().int().min(0).max(5).optional(),
+  concurrency: z5.boolean().optional(),
+  concurrencyAmount: z5.number().int().min(1).max(8).optional(),
+  includeScreenshots: z5.boolean().optional(),
+  qualityGate: QualityGatePolicySchema.optional(),
+  suppressions: z5.array(SuppressionRuleSchema).optional()
+});
+function loadProjectConfig(cwd = process.cwd(), explicitPath) {
+  const warnings = [];
+  let resolvedPath;
+  if (explicitPath) {
+    const candidate = path8.isAbsolute(explicitPath) ? explicitPath : path8.resolve(cwd, explicitPath);
+    if (!fs8.existsSync(candidate)) {
+      warnings.push(`Config file not found: ${candidate}`);
+      return { config: {}, warnings };
+    }
+    resolvedPath = candidate;
+  } else {
+    for (const filename of PROJECT_CONFIG_FILENAMES) {
+      const candidate = path8.join(cwd, filename);
+      if (fs8.existsSync(candidate)) {
+        resolvedPath = candidate;
+        break;
+      }
+    }
+  }
+  if (!resolvedPath) {
+    return { config: {}, warnings };
+  }
+  try {
+    const raw = fs8.readFileSync(resolvedPath, "utf-8");
+    const parsedJson = JSON.parse(raw);
+    const validation = ProjectConfigSchema.safeParse(parsedJson);
+    if (!validation.success) {
+      const issueSummary = validation.error.issues.map((issue) => `${issue.path.join(".") || "<root>"}: ${issue.message}`).join("; ");
+      warnings.push(`Invalid HauntView project config (${resolvedPath}): ${issueSummary}`);
+      return { config: {}, configPath: resolvedPath, warnings };
+    }
+    return {
+      config: validation.data,
+      configPath: resolvedPath,
+      warnings
+    };
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : String(error);
+    warnings.push(`Failed to read HauntView project config (${resolvedPath}): ${msg}`);
+    return { config: {}, configPath: resolvedPath, warnings };
+  }
+}
+
 // src/cli/config.ts
-import * as fs8 from "fs";
-import * as path8 from "path";
+import * as fs9 from "fs";
+import * as path9 from "path";
 var DEFAULT_CLI_CONFIG = {
   defaultFormats: ["zip", "html"],
   exportDir: ".",
@@ -11068,13 +11186,13 @@ function getCliConfigDir() {
   return getPlatformConfigDir();
 }
 function getCliConfigFile() {
-  return path8.join(getCliConfigDir(), "config.json");
+  return path9.join(getCliConfigDir(), "config.json");
 }
 function loadCliConfig() {
   const configFile = getCliConfigFile();
   try {
-    if (fs8.existsSync(configFile)) {
-      const data = JSON.parse(fs8.readFileSync(configFile, "utf8"));
+    if (fs9.existsSync(configFile)) {
+      const data = JSON.parse(fs9.readFileSync(configFile, "utf8"));
       return {
         defaultFormats: Array.isArray(data.defaultFormats) ? data.defaultFormats : DEFAULT_CLI_CONFIG.defaultFormats,
         exportDir: typeof data.exportDir === "string" ? data.exportDir : DEFAULT_CLI_CONFIG.exportDir,
@@ -11088,11 +11206,11 @@ function loadCliConfig() {
 }
 function saveCliConfig(config) {
   const dir = getCliConfigDir();
-  if (!fs8.existsSync(dir)) {
-    fs8.mkdirSync(dir, { recursive: true });
+  if (!fs9.existsSync(dir)) {
+    fs9.mkdirSync(dir, { recursive: true });
   }
   const configFile = getCliConfigFile();
-  fs8.writeFileSync(configFile, JSON.stringify(config, null, 2), "utf8");
+  fs9.writeFileSync(configFile, JSON.stringify(config, null, 2), "utf8");
 }
 function resetCliConfig() {
   saveCliConfig(DEFAULT_CLI_CONFIG);
@@ -11108,9 +11226,9 @@ function expandAndValidatePath(rawPath, options) {
   const expanded = expandEnvironmentPath(rawPath, process.cwd());
   const createIfMissing = options?.createIfMissing ?? true;
   try {
-    if (!fs8.existsSync(expanded)) {
+    if (!fs9.existsSync(expanded)) {
       if (createIfMissing) {
-        fs8.mkdirSync(expanded, { recursive: true });
+        fs9.mkdirSync(expanded, { recursive: true });
       } else {
         return {
           valid: false,
@@ -11119,7 +11237,7 @@ function expandAndValidatePath(rawPath, options) {
         };
       }
     }
-    const stat2 = fs8.statSync(expanded);
+    const stat2 = fs9.statSync(expanded);
     if (!stat2.isDirectory()) {
       return {
         valid: false,
@@ -11149,8 +11267,8 @@ function expandAndValidatePath(rawPath, options) {
 }
 
 // src/cli/browsers.ts
-import * as fs9 from "fs";
-import * as path9 from "path";
+import * as fs10 from "fs";
+import * as path10 from "path";
 import { execSync } from "child_process";
 import { chromium as chromium2, firefox as firefox2, webkit as webkit2 } from "playwright";
 function getBrowsersStatus(options) {
@@ -11161,21 +11279,21 @@ function getBrowsersStatus(options) {
   ];
   try {
     const p = chromium2.executablePath();
-    browsers[0].installed = fs9.existsSync(p);
+    browsers[0].installed = fs10.existsSync(p);
     browsers[0].executablePath = p;
   } catch {
     browsers[0].installed = false;
   }
   try {
     const p = firefox2.executablePath();
-    browsers[1].installed = fs9.existsSync(p);
+    browsers[1].installed = fs10.existsSync(p);
     browsers[1].executablePath = p;
   } catch {
     browsers[1].installed = false;
   }
   try {
     const p = webkit2.executablePath();
-    browsers[2].installed = fs9.existsSync(p);
+    browsers[2].installed = fs10.existsSync(p);
     browsers[2].executablePath = p;
   } catch {
     browsers[2].installed = false;
@@ -11199,12 +11317,12 @@ function areAllBrowsersInstalled() {
   return status.slice(0, 3).every((b) => b.installed);
 }
 function getMarkerPath() {
-  return path9.join(getCliConfigDir(), "browsers-installed.json");
+  return path10.join(getCliConfigDir(), "browsers-installed.json");
 }
 function ensureBrowsersInstalled(options) {
   const marker = getMarkerPath();
   const allInstalled = areAllBrowsersInstalled();
-  if (allInstalled && fs9.existsSync(marker)) {
+  if (allInstalled && fs10.existsSync(marker)) {
     return;
   }
   if (!options?.silent) {
@@ -11224,10 +11342,10 @@ function ensureBrowsersInstalled(options) {
       shell: execOptions.shell
     });
     const dir = getCliConfigDir();
-    if (!fs9.existsSync(dir)) {
-      fs9.mkdirSync(dir, { recursive: true });
+    if (!fs10.existsSync(dir)) {
+      fs10.mkdirSync(dir, { recursive: true });
     }
-    fs9.writeFileSync(
+    fs10.writeFileSync(
       marker,
       JSON.stringify({ installedAt: (/* @__PURE__ */ new Date()).toISOString() }, null, 2),
       "utf8"
@@ -11248,6 +11366,30 @@ function ensureBrowsersInstalled(options) {
 }
 
 // src/cli/runner.ts
+var VALID_FAIL_ON_LEVELS = /* @__PURE__ */ new Set(["error", "warning", "info", "none"]);
+function parseOptionalInt(raw, fallback) {
+  if (raw === void 0) return fallback;
+  const n = parseInt(raw, 10);
+  return Number.isFinite(n) ? n : fallback;
+}
+function parseOptionalFloat(raw, fallback) {
+  if (raw === void 0) return fallback;
+  const n = parseFloat(raw);
+  return Number.isFinite(n) ? n : fallback;
+}
+function resolveCliQualityGatePolicy(options, projectConfig) {
+  const base = projectConfig?.qualityGate ? { ...projectConfig.qualityGate } : {};
+  if (options.failOn && VALID_FAIL_ON_LEVELS.has(options.failOn.toLowerCase())) {
+    base.failOn = options.failOn.toLowerCase();
+  }
+  const maxErrors = parseOptionalInt(options.maxErrors);
+  if (maxErrors !== void 0) base.maxErrors = maxErrors;
+  const maxWarnings = parseOptionalInt(options.maxWarnings);
+  if (maxWarnings !== void 0) base.maxWarnings = maxWarnings;
+  const minScore = parseOptionalFloat(options.minScore);
+  if (minScore !== void 0) base.minScore = minScore;
+  return base;
+}
 var TerminalProgressTracker = class {
   constructor() {
     this.spinnerIdx = 0;
@@ -11332,6 +11474,15 @@ async function runHaunt(targetUrl, options) {
   const cleanUrl = urlValidation.normalizedUrl || targetUrl;
   ensureBrowsersInstalled();
   const config = loadCliConfig();
+  const { config: projectConfig, warnings: projectConfigWarnings } = loadProjectConfig(
+    process.cwd(),
+    options.config
+  );
+  for (const w of projectConfigWarnings) {
+    console.warn(`
+! ${w}
+`);
+  }
   const exportPathResult = expandAndValidatePath(options.outDir || config.exportDir, {
     createIfMissing: true
   });
@@ -11350,6 +11501,7 @@ async function runHaunt(targetUrl, options) {
       else if (t === "md" || t === "markdown") chosenFormats.push("markdown");
       else if (t === "zip" || t === "bundle") chosenFormats.push("zip");
       else if (t === "json") chosenFormats.push("json");
+      else if (t === "sarif") chosenFormats.push("sarif");
     }
   } else if (options.interactive) {
     try {
@@ -11370,6 +11522,11 @@ async function runHaunt(targetUrl, options) {
             name: "Markdown (Dev-ready GitHub Flavored markdown summary)",
             value: "markdown",
             checked: config.defaultFormats.includes("markdown")
+          },
+          {
+            name: "SARIF 2.1.0 (CI/GitHub Code Scanning interchange format)",
+            value: "sarif",
+            checked: config.defaultFormats.includes("sarif")
           }
         ],
         validate: (choices) => choices.length > 0 ? true : "Please select at least one format."
@@ -11380,10 +11537,10 @@ async function runHaunt(targetUrl, options) {
   } else {
     chosenFormats = config.defaultFormats && config.defaultFormats.length > 0 ? config.defaultFormats : DEFAULT_CLI_CONFIG.defaultFormats;
   }
-  const rawConcurrencyAmount = options.concurrencyAmount ? parseInt(options.concurrencyAmount, 10) : void 0;
+  const rawConcurrencyAmount = options.concurrencyAmount ? parseInt(options.concurrencyAmount, 10) : projectConfig.concurrencyAmount;
   const resolved = resolveConcurrency(
     {
-      concurrency: options.concurrency,
+      concurrency: options.concurrency ?? projectConfig.concurrency,
       concurrencyAmount: rawConcurrencyAmount
     },
     config
@@ -11412,19 +11569,41 @@ async function runHaunt(targetUrl, options) {
   }
   const engine = new HauntViewEngine();
   await engine.initialize();
-  const requestedProfiles = options.profiles ? Array.isArray(options.profiles) ? options.profiles : options.profiles.split(",").map((p) => p.trim()) : void 0;
+  const requestedProfiles = options.profiles ? Array.isArray(options.profiles) ? options.profiles : options.profiles.split(",").map((p) => p.trim()) : projectConfig.profiles;
+  const retries = parseOptionalInt(options.retries, projectConfig.retries ?? 0);
   const tracker = new TerminalProgressTracker();
-  const report = await engine.executeTests({
-    url: cleanUrl,
-    profiles: requestedProfiles,
-    concurrency: effectiveConcurrency,
-    concurrencyAmount: finalConcurrencyAmount,
-    includeScreenshots: true,
-    onProgress: (update) => {
-      tracker.update(update);
-    }
-  });
-  tracker.finish();
+  const abortController = new AbortController();
+  const onSigInt = () => {
+    console.warn("\n! Caught Ctrl+C (SIGINT), cancelling remaining rites gracefully...");
+    abortController.abort();
+  };
+  const onSigTerm = () => {
+    console.warn("\n! Caught SIGTERM, cancelling remaining rites gracefully...");
+    abortController.abort();
+  };
+  process.on("SIGINT", onSigInt);
+  process.on("SIGTERM", onSigTerm);
+  let report;
+  try {
+    report = await engine.executeTests({
+      url: cleanUrl,
+      profiles: requestedProfiles,
+      concurrency: effectiveConcurrency,
+      concurrencyAmount: finalConcurrencyAmount,
+      timeout: projectConfig.timeout,
+      retries,
+      signal: abortController.signal,
+      includeScreenshots: projectConfig.includeScreenshots ?? true,
+      suppressions: projectConfig.suppressions,
+      onProgress: (update) => {
+        tracker.update(update);
+      }
+    });
+  } finally {
+    process.removeListener("SIGINT", onSigInt);
+    process.removeListener("SIGTERM", onSigTerm);
+    tracker.finish();
+  }
   try {
     await engine.cleanup();
   } catch {
@@ -11443,30 +11622,46 @@ async function runHaunt(targetUrl, options) {
       });
       const ext = fmt === "markdown" ? "md" : fmt;
       const fileName = `${report.id}.${ext}`;
-      const destPath = path10.join(exportDir, fileName);
-      fs10.writeFileSync(destPath, generated.content);
-      writtenFiles.push(path10.resolve(destPath));
+      const destPath = path11.join(exportDir, fileName);
+      fs11.writeFileSync(destPath, generated.content);
+      writtenFiles.push(path11.resolve(destPath));
     } catch (err) {
       console.error(`\u2717 Failed to generate ${fmt} report: ${err.message}`);
     }
   }
+  const gatePolicy = resolveCliQualityGatePolicy(options, projectConfig);
+  const gateResult = evaluateQualityGate(report, gatePolicy);
   console.log("\n========================================");
   console.log(`  HauntView S\xE9ance Complete: ${report.id}`);
   console.log("========================================");
   console.log(`  Target URL:       ${report.url}`);
   console.log(`  Duration:         ${(report.duration / 1e3).toFixed(1)}s`);
   console.log(`  Profiles Run:     ${report.profileResults.length}`);
+  if (report.summary.resilienceScore !== void 0) {
+    console.log(
+      `  Resilience Score: ${report.summary.resilienceScore}/100${report.summary.grade ? ` (Grade ${report.summary.grade})` : ""}`
+    );
+  }
   console.log(`  Total Findings:   ${report.summary.totalFindings}`);
   console.log(`    - Errors:       ${report.summary.findingsBySeverity.error}`);
   console.log(`    - Warnings:     ${report.summary.findingsBySeverity.warning}`);
   console.log(`    - Info:         ${report.summary.findingsBySeverity.info}`);
+  if (report.summary.suppressedFindings && report.summary.suppressedFindings > 0) {
+    console.log(`    - Suppressed:   ${report.summary.suppressedFindings}`);
+  }
+  console.log(`  Quality Gate:     ${gateResult.passed ? "PASS" : "FAIL"}`);
+  if (!gateResult.passed) {
+    for (const reason of gateResult.reasons) {
+      console.log(`    \u2717 ${reason}`);
+    }
+  }
   console.log("----------------------------------------");
   console.log("  Exported Artifacts:");
   for (const f of writtenFiles) {
     console.log(`    \u2713 ${f}`);
   }
   console.log("========================================\n");
-  if (report.summary.findingsBySeverity.error > 0) {
+  if (!gateResult.passed) {
     process.exit(1);
   }
 }
@@ -11573,7 +11768,7 @@ ${glyphs.tick} Settings saved successfully to configuration store:
 }
 
 // src/cli/doctor.ts
-import * as fs11 from "fs";
+import * as fs12 from "fs";
 function runDoctor() {
   const glyphs = getAdaptiveGlyphs();
   const platform = getPlatformInfo();
@@ -11591,7 +11786,7 @@ HauntView Diagnostics \u2014 v${VERSION}
   );
   console.log(`  Node.js:      ${process.version} (>=22.12.0 LTS recommended)`);
   console.log(`  Config Dir:   ${getCliConfigDir()}`);
-  const hasConfig = fs11.existsSync(getCliConfigFile());
+  const hasConfig = fs12.existsSync(getCliConfigFile());
   console.log(`  Config File:  ${hasConfig ? "present" : "not initialized (run `haunt setup`)"}`);
   console.log("\nSystem Hardware & Concurrency:");
   const cap = evaluateSystemCapability();
@@ -11875,13 +12070,13 @@ program.name("haunt").description(
   "HauntView \u2014 Local-first website resilience, accessibility, and failure-mode testing engine"
 ).version(VERSION, "-v, --version", "Output current HauntView version");
 registerProfileOptions(program);
-program.argument("[url]", "Target website URL to test (e.g. http://localhost:3000, https://example.com)").option("-o, --output <formats>", "Output formats (comma-separated: zip, html, md, json)").option(
+program.argument("[url]", "Target website URL to test (e.g. http://localhost:3000, https://example.com)").option("-o, --output <formats>", "Output formats (comma-separated: zip, html, md, json, sarif)").option(
   "-d, --out-dir <path>",
   "Export destination directory (defaults to current directory or saved setting)"
 ).option(
   "-p, --profiles <ids>",
   "Comma-separated profile IDs to execute (default: all optimal profiles)"
-).option("-c, --concurrency", "Enable concurrent profile execution").option("--no-concurrency", "Force sequential profile execution").option("-a, --concurrency-amount <n>", "Maximum profiles running simultaneously (default: 2)").option("-i, --interactive", "Prompt for output formats interactively").option("-y, --yes", "Non-interactive mode, skip prompts and use saved defaults").action(async (url, options) => {
+).option("-c, --concurrency", "Enable concurrent profile execution").option("--no-concurrency", "Force sequential profile execution").option("-a, --concurrency-amount <n>", "Maximum profiles running simultaneously (default: 2)").option("--fail-on <level>", "Quality gate severity threshold (error, warning, info, none)").option("--max-errors <n>", "Maximum allowed error findings before failing exit code").option("--max-warnings <n>", "Maximum allowed warning findings before failing exit code").option("--min-score <n>", "Minimum required Resilience Score (0-100)").option("--retries <n>", "Retry transient profile failures up to N times").option("--config <path>", "Path to hauntview.config.json or .hauntviewrc.json").option("-i, --interactive", "Prompt for output formats interactively").option("-y, --yes", "Non-interactive mode, skip prompts and use saved defaults").action(async (url, options) => {
   if (!url) {
     program.help();
     return;

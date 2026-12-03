@@ -28,7 +28,7 @@ registerProfileOptions(program);
 // Default run command: haunt <url>
 program
   .argument('[url]', 'Target website URL to test (e.g. http://localhost:3000, https://example.com)')
-  .option('-o, --output <formats>', 'Output formats (comma-separated: zip, html, md, json)')
+  .option('-o, --output <formats>', 'Output formats (comma-separated: zip, html, md, json, sarif)')
   .option(
     '-d, --out-dir <path>',
     'Export destination directory (defaults to current directory or saved setting)'
@@ -40,6 +40,12 @@ program
   .option('-c, --concurrency', 'Enable concurrent profile execution')
   .option('--no-concurrency', 'Force sequential profile execution')
   .option('-a, --concurrency-amount <n>', 'Maximum profiles running simultaneously (default: 2)')
+  .option('--fail-on <level>', 'Quality gate severity threshold (error, warning, info, none)')
+  .option('--max-errors <n>', 'Maximum allowed error findings before failing exit code')
+  .option('--max-warnings <n>', 'Maximum allowed warning findings before failing exit code')
+  .option('--min-score <n>', 'Minimum required Resilience Score (0-100)')
+  .option('--retries <n>', 'Retry transient profile failures up to N times')
+  .option('--config <path>', 'Path to hauntview.config.json or .hauntviewrc.json')
   .option('-i, --interactive', 'Prompt for output formats interactively')
   .option('-y, --yes', 'Non-interactive mode, skip prompts and use saved defaults')
   .action(async (url, options) => {

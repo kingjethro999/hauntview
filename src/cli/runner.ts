@@ -14,6 +14,12 @@ import { saveTestReportToDb } from '../lib/server/database';
 import { resolveConcurrency } from '../core/concurrency-resolver';
 import { evaluateSystemCapability, clampConcurrencyAmount } from '../core/system-capability';
 import { getAdaptiveGlyphs, getTerminalCapabilities } from '../core/platform';
+import { loadProjectConfig, type ProjectConfig } from '../core/project-config';
+import {
+  evaluateQualityGate,
+  type FailOnLevel,
+  type QualityGatePolicy,
+} from '../core/quality-gate';
 import { TestProgressUpdate } from '../types';
 import { loadCliConfig, expandAndValidatePath, ReportFormat, DEFAULT_CLI_CONFIG } from './config';
 import { ensureBrowsersInstalled } from './browsers';
@@ -24,9 +30,53 @@ export interface CliRunOptions {
   profiles?: string | string[];
   concurrency?: boolean;
   concurrencyAmount?: string;
+  failOn?: string;
+  maxErrors?: string;
+  maxWarnings?: string;
+  minScore?: string;
+  retries?: string;
+  config?: string;
   yes?: boolean;
   interactive?: boolean;
   [key: string]: unknown;
+}
+
+const VALID_FAIL_ON_LEVELS = new Set<string>(['error', 'warning', 'info', 'none']);
+
+function parseOptionalInt(raw: string | undefined, fallback?: number): number | undefined {
+  if (raw === undefined) return fallback;
+  const n = parseInt(raw, 10);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+function parseOptionalFloat(raw: string | undefined, fallback?: number): number | undefined {
+  if (raw === undefined) return fallback;
+  const n = parseFloat(raw);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+export function resolveCliQualityGatePolicy(
+  options: CliRunOptions,
+  projectConfig?: ProjectConfig
+): Partial<QualityGatePolicy> {
+  const base: Partial<QualityGatePolicy> = projectConfig?.qualityGate
+    ? { ...projectConfig.qualityGate }
+    : {};
+
+  if (options.failOn && VALID_FAIL_ON_LEVELS.has(options.failOn.toLowerCase())) {
+    base.failOn = options.failOn.toLowerCase() as FailOnLevel;
+  }
+
+  const maxErrors = parseOptionalInt(options.maxErrors);
+  if (maxErrors !== undefined) base.maxErrors = maxErrors;
+
+  const maxWarnings = parseOptionalInt(options.maxWarnings);
+  if (maxWarnings !== undefined) base.maxWarnings = maxWarnings;
+
+  const minScore = parseOptionalFloat(options.minScore);
+  if (minScore !== undefined) base.minScore = minScore;
+
+  return base;
 }
 
 /**
@@ -148,8 +198,16 @@ export async function runHaunt(targetUrl: string, options: CliRunOptions): Promi
   // 2. First-run browser verification
   ensureBrowsersInstalled();
 
-  // 3. Load config and resolve output destination
+  // 3. Load CLI & project-level config and resolve output destination
   const config = loadCliConfig();
+  const { config: projectConfig, warnings: projectConfigWarnings } = loadProjectConfig(
+    process.cwd(),
+    options.config
+  );
+  for (const w of projectConfigWarnings) {
+    console.warn(`\n! ${w}\n`);
+  }
+
   const exportPathResult = expandAndValidatePath(options.outDir || config.exportDir, {
     createIfMissing: true,
   });
@@ -173,6 +231,7 @@ export async function runHaunt(targetUrl: string, options: CliRunOptions): Promi
       else if (t === 'md' || t === 'markdown') chosenFormats.push('markdown');
       else if (t === 'zip' || t === 'bundle') chosenFormats.push('zip');
       else if (t === 'json') chosenFormats.push('json');
+      else if (t === 'sarif') chosenFormats.push('sarif');
     }
   } else if (options.interactive) {
     try {
@@ -194,6 +253,11 @@ export async function runHaunt(targetUrl: string, options: CliRunOptions): Promi
             value: 'markdown',
             checked: config.defaultFormats.includes('markdown'),
           },
+          {
+            name: 'SARIF 2.1.0 (CI/GitHub Code Scanning interchange format)',
+            value: 'sarif',
+            checked: config.defaultFormats.includes('sarif'),
+          },
         ],
         validate: (choices) => (choices.length > 0 ? true : 'Please select at least one format.'),
       })) as ReportFormat[];
@@ -212,10 +276,10 @@ export async function runHaunt(targetUrl: string, options: CliRunOptions): Promi
   // 5. Resolve Concurrency & Apply System Safety Clamp
   const rawConcurrencyAmount = options.concurrencyAmount
     ? parseInt(options.concurrencyAmount, 10)
-    : undefined;
+    : projectConfig.concurrencyAmount;
   const resolved = resolveConcurrency(
     {
-      concurrency: options.concurrency,
+      concurrency: options.concurrency ?? projectConfig.concurrency,
       concurrencyAmount: rawConcurrencyAmount,
     },
     config
@@ -251,22 +315,43 @@ export async function runHaunt(targetUrl: string, options: CliRunOptions): Promi
     ? Array.isArray(options.profiles)
       ? options.profiles
       : options.profiles.split(',').map((p) => p.trim())
-    : undefined;
+    : projectConfig.profiles;
 
+  const retries = parseOptionalInt(options.retries, projectConfig.retries ?? 0);
   const tracker = new TerminalProgressTracker();
+  const abortController = new AbortController();
+  const onSigInt = () => {
+    console.warn('\n! Caught Ctrl+C (SIGINT), cancelling remaining rites gracefully...');
+    abortController.abort();
+  };
+  const onSigTerm = () => {
+    console.warn('\n! Caught SIGTERM, cancelling remaining rites gracefully...');
+    abortController.abort();
+  };
+  process.on('SIGINT', onSigInt);
+  process.on('SIGTERM', onSigTerm);
 
-  const report = await engine.executeTests({
-    url: cleanUrl,
-    profiles: requestedProfiles,
-    concurrency: effectiveConcurrency,
-    concurrencyAmount: finalConcurrencyAmount,
-    includeScreenshots: true,
-    onProgress: (update) => {
-      tracker.update(update);
-    },
-  });
-
-  tracker.finish();
+  let report;
+  try {
+    report = await engine.executeTests({
+      url: cleanUrl,
+      profiles: requestedProfiles,
+      concurrency: effectiveConcurrency,
+      concurrencyAmount: finalConcurrencyAmount,
+      timeout: projectConfig.timeout,
+      retries,
+      signal: abortController.signal,
+      includeScreenshots: projectConfig.includeScreenshots ?? true,
+      suppressions: projectConfig.suppressions,
+      onProgress: (update) => {
+        tracker.update(update);
+      },
+    });
+  } finally {
+    process.removeListener('SIGINT', onSigInt);
+    process.removeListener('SIGTERM', onSigTerm);
+    tracker.finish();
+  }
 
   // Clean up browser processes to free memory immediately
   try {
@@ -304,17 +389,34 @@ export async function runHaunt(targetUrl: string, options: CliRunOptions): Promi
     }
   }
 
-  // 9. Display Findings Summary & Written Paths
+  // 9. Evaluate Quality Gate & Display Findings Summary
+  const gatePolicy = resolveCliQualityGatePolicy(options, projectConfig);
+  const gateResult = evaluateQualityGate(report, gatePolicy);
+
   console.log('\n========================================');
   console.log(`  HauntView Séance Complete: ${report.id}`);
   console.log('========================================');
   console.log(`  Target URL:       ${report.url}`);
   console.log(`  Duration:         ${(report.duration / 1000).toFixed(1)}s`);
   console.log(`  Profiles Run:     ${report.profileResults.length}`);
+  if (report.summary.resilienceScore !== undefined) {
+    console.log(
+      `  Resilience Score: ${report.summary.resilienceScore}/100${report.summary.grade ? ` (Grade ${report.summary.grade})` : ''}`
+    );
+  }
   console.log(`  Total Findings:   ${report.summary.totalFindings}`);
   console.log(`    - Errors:       ${report.summary.findingsBySeverity.error}`);
   console.log(`    - Warnings:     ${report.summary.findingsBySeverity.warning}`);
   console.log(`    - Info:         ${report.summary.findingsBySeverity.info}`);
+  if (report.summary.suppressedFindings && report.summary.suppressedFindings > 0) {
+    console.log(`    - Suppressed:   ${report.summary.suppressedFindings}`);
+  }
+  console.log(`  Quality Gate:     ${gateResult.passed ? 'PASS' : 'FAIL'}`);
+  if (!gateResult.passed) {
+    for (const reason of gateResult.reasons) {
+      console.log(`    ✗ ${reason}`);
+    }
+  }
   console.log('----------------------------------------');
   console.log('  Exported Artifacts:');
   for (const f of writtenFiles) {
@@ -322,8 +424,7 @@ export async function runHaunt(targetUrl: string, options: CliRunOptions): Promi
   }
   console.log('========================================\n');
 
-  // Exit non-zero if error-severity findings exist
-  if (report.summary.findingsBySeverity.error > 0) {
+  if (!gateResult.passed) {
     process.exit(1);
   }
 }
