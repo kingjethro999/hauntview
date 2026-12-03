@@ -4,7 +4,7 @@
 import { Command } from "commander";
 
 // src/version.ts
-var VERSION = "0.5.0";
+var VERSION = "0.5.1";
 
 // src/cli/runner.ts
 import * as fs8 from "fs";
@@ -930,19 +930,50 @@ var FindingClassifier = class {
     return Promise.all(findings.map((f) => this.classify(f)));
   }
   /**
-   * Deduplicate findings
+   * Deduplicate findings while merging evidence items and tracking all affected profiles.
    */
   deduplicateFindings(findings) {
-    const deduplicated = [];
-    const seen = /* @__PURE__ */ new Set();
+    const SEVERITY_RANK = {
+      info: 0,
+      warning: 1,
+      error: 2
+    };
+    const mergedByHash = /* @__PURE__ */ new Map();
     for (const finding of findings) {
       const hash = finding.canonicalHash || this.hashFinding(finding.message);
-      if (!seen.has(hash)) {
-        seen.add(hash);
-        deduplicated.push(finding);
+      const existing = mergedByHash.get(hash);
+      if (!existing) {
+        const evidenceKeys = new Set(finding.evidence.map((ev) => JSON.stringify(ev)));
+        const affectedProfiles = /* @__PURE__ */ new Set([finding.profileId]);
+        const cloned = {
+          ...finding,
+          evidence: [...finding.evidence],
+          details: {
+            ...finding.details ?? {},
+            affectedProfiles: [finding.profileId]
+          }
+        };
+        mergedByHash.set(hash, { finding: cloned, evidenceKeys, affectedProfiles });
+        continue;
+      }
+      for (const ev of finding.evidence) {
+        const key = JSON.stringify(ev);
+        if (!existing.evidenceKeys.has(key)) {
+          existing.evidenceKeys.add(key);
+          existing.finding.evidence.push(ev);
+        }
+      }
+      existing.affectedProfiles.add(finding.profileId);
+      existing.finding.details = {
+        ...existing.finding.details ?? {},
+        affectedProfiles: Array.from(existing.affectedProfiles)
+      };
+      const isHeuristic = this.isHeuristicFinding(existing.finding) || this.isHeuristicFinding(finding);
+      if (SEVERITY_RANK[finding.severity] > SEVERITY_RANK[existing.finding.severity]) {
+        existing.finding.severity = isHeuristic && finding.severity === "error" ? "warning" : finding.severity;
       }
     }
-    return deduplicated;
+    return Array.from(mergedByHash.values()).map((entry) => entry.finding);
   }
   /**
    * Group findings by category
