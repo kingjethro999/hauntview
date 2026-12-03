@@ -30,7 +30,9 @@ export class PerformanceProfile {
         lcp: number | null;
         cls: number;
         tbt: number;
+        ttfb: number | null;
         tti: number | null;
+        domNodeCount: number;
         resourceCount: number;
         totalResourceSize: number;
       }
@@ -42,10 +44,25 @@ export class PerformanceProfile {
             lcp: null,
             cls: 0,
             tbt: 0,
+            ttfb: null,
             tti: null,
+            domNodeCount: document.querySelectorAll('*').length,
             resourceCount: 0,
             totalResourceSize: 0,
           };
+
+          // TTFB - Time to First Byte
+          const navEntries = performance.getEntriesByType('navigation');
+          if (navEntries.length > 0) {
+            const nav = navEntries[0] as PerformanceNavigationTiming;
+            if (
+              typeof nav.responseStart === 'number' &&
+              typeof nav.requestStart === 'number' &&
+              nav.responseStart >= nav.requestStart
+            ) {
+              vitalsData.ttfb = nav.responseStart - nav.requestStart;
+            }
+          }
 
           // FCP - First Contentful Paint
           const paintEntries = performance.getEntriesByType('paint');
@@ -79,6 +96,20 @@ export class PerformanceProfile {
             // Not supported
           }
 
+          // TBT - Total Blocking Time (>50ms portion of long tasks)
+          const tbtObserver = new PerformanceObserver((entryList) => {
+            for (const entry of entryList.getEntries()) {
+              if (typeof entry.duration === 'number' && entry.duration > 50) {
+                vitalsData.tbt += entry.duration - 50;
+              }
+            }
+          });
+          try {
+            tbtObserver.observe({ type: 'longtask', buffered: true });
+          } catch {
+            // Not supported
+          }
+
           // Resource metrics
           const resources = performance.getEntriesByType('resource');
           vitalsData.resourceCount = resources.length;
@@ -91,6 +122,7 @@ export class PerformanceProfile {
           setTimeout(() => {
             lcpObserver.disconnect();
             clsObserver.disconnect();
+            tbtObserver.disconnect();
             resolve(vitalsData);
           }, 3000);
         });
@@ -104,6 +136,114 @@ export class PerformanceProfile {
       interface PerformanceEntryWithHadRecentInput extends PerformanceEntry {
         hadRecentInput?: boolean;
         value?: number;
+      }
+
+      // Check TTFB (should be < 800ms for good)
+      if (vitals.ttfb !== null && vitals.ttfb > 800) {
+        const canonical = buildFinding({
+          ruleId: 'performance.ttfb-slow',
+          rite: 'performance',
+          severity: vitals.ttfb > 1800 ? 'serious' : 'warning',
+          confidence: 'measured',
+          title: `Time to First Byte ${Math.round(vitals.ttfb)}ms exceeds 800ms`,
+          summary: `TTFB was ${Math.round(vitals.ttfb)}ms, above the 800ms threshold${vitals.ttfb > 1800 ? ' and into the "poor" range' : ''}. Slow server response delays every subsequent render step.`,
+          where: { url },
+          evidence: [
+            {
+              kind: 'metric',
+              name: 'timeToFirstByte',
+              value: Math.round(vitals.ttfb),
+              unit: 'ms',
+              threshold: 800,
+            },
+          ],
+          investigate: [
+            'Optimize backend latency, add edge/CDN caching, and avoid blocking middleware before sending response headers.',
+          ],
+        });
+        findings.push(
+          buildProfileFinding({
+            id: `${this.profileId}-ttfb-slow`,
+            profileId: this.profileId,
+            severity: vitals.ttfb > 1800 ? 'error' : 'warning',
+            category: 'performance',
+            message: canonical.title,
+            details: { canonicalFinding: canonical, ttfb: vitals.ttfb },
+            evidence: [...canonical.evidence],
+          })
+        );
+      }
+
+      // Check TBT (should be < 200ms)
+      if (vitals.tbt > 200) {
+        const canonical = buildFinding({
+          ruleId: 'performance.tbt-high',
+          rite: 'performance',
+          severity: vitals.tbt > 600 ? 'serious' : 'warning',
+          confidence: 'measured',
+          title: `Total Blocking Time ${Math.round(vitals.tbt)}ms exceeds 200ms`,
+          summary: `Long tasks blocked the main thread for ${Math.round(vitals.tbt)}ms, above the 200ms budget${vitals.tbt > 600 ? ' and into severe responsiveness lag' : ''}.`,
+          where: { url },
+          evidence: [
+            {
+              kind: 'metric',
+              name: 'totalBlockingTime',
+              value: Math.round(vitals.tbt),
+              unit: 'ms',
+              threshold: 200,
+            },
+          ],
+          investigate: [
+            'Split long JavaScript tasks, defer heavy initialization, and reduce third-party script work on load.',
+          ],
+        });
+        findings.push(
+          buildProfileFinding({
+            id: `${this.profileId}-tbt-high`,
+            profileId: this.profileId,
+            severity: vitals.tbt > 600 ? 'error' : 'warning',
+            category: 'performance',
+            message: canonical.title,
+            details: { canonicalFinding: canonical, tbt: vitals.tbt },
+            evidence: [...canonical.evidence],
+          })
+        );
+      }
+
+      // Check DOM node count (should be <= 1500)
+      if (vitals.domNodeCount > 1500) {
+        const canonical = buildFinding({
+          ruleId: 'performance.dom-size-large',
+          rite: 'performance',
+          severity: vitals.domNodeCount > 3000 ? 'serious' : 'warning',
+          confidence: 'measured',
+          title: `DOM node count (${vitals.domNodeCount}) exceeds 1500 elements`,
+          summary: `The rendered DOM contains ${vitals.domNodeCount} nodes, above the 1500 guideline${vitals.domNodeCount > 3000 ? ' and above the 3000 critical threshold' : ''}. Large DOM trees increase layout, style, and memory cost.`,
+          where: { url },
+          evidence: [
+            {
+              kind: 'metric',
+              name: 'domNodeCount',
+              value: vitals.domNodeCount,
+              unit: 'nodes',
+              threshold: 1500,
+            },
+          ],
+          investigate: [
+            'Virtualize long lists, prune unnecessary wrapper elements, and defer off-screen UI subtrees.',
+          ],
+        });
+        findings.push(
+          buildProfileFinding({
+            id: `${this.profileId}-dom-size`,
+            profileId: this.profileId,
+            severity: vitals.domNodeCount > 3000 ? 'error' : 'warning',
+            category: 'performance',
+            message: canonical.title,
+            details: { canonicalFinding: canonical, domNodeCount: vitals.domNodeCount },
+            evidence: [...canonical.evidence],
+          })
+        );
       }
 
       // Check FCP (should be < 1.8s for good)
@@ -398,7 +538,7 @@ export class PerformanceProfile {
       findings,
       screenshots: [],
       metadata: {
-        browserEngine: 'webkit',
+        browserEngine: 'chromium',
         browserVersion: metadata || 'unknown',
         nodeVersion: process.version,
       },

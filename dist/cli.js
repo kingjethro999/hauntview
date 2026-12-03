@@ -4,7 +4,7 @@
 import { Command } from "commander";
 
 // src/version.ts
-var VERSION = "0.6.8";
+var VERSION = "0.6.9";
 
 // src/cli/runner.ts
 import * as fs10 from "fs";
@@ -4719,10 +4719,19 @@ var PerformanceProfile = class {
             lcp: null,
             cls: 0,
             tbt: 0,
+            ttfb: null,
             tti: null,
+            domNodeCount: document.querySelectorAll("*").length,
             resourceCount: 0,
             totalResourceSize: 0
           };
+          const navEntries = performance.getEntriesByType("navigation");
+          if (navEntries.length > 0) {
+            const nav = navEntries[0];
+            if (typeof nav.responseStart === "number" && typeof nav.requestStart === "number" && nav.responseStart >= nav.requestStart) {
+              vitalsData.ttfb = nav.responseStart - nav.requestStart;
+            }
+          }
           const paintEntries = performance.getEntriesByType("paint");
           const fcp = paintEntries.find((e) => e.name === "first-contentful-paint");
           if (fcp) vitalsData.fcp = fcp.startTime;
@@ -4747,6 +4756,17 @@ var PerformanceProfile = class {
             clsObserver.observe({ type: "layout-shift", buffered: true });
           } catch {
           }
+          const tbtObserver = new PerformanceObserver((entryList) => {
+            for (const entry of entryList.getEntries()) {
+              if (typeof entry.duration === "number" && entry.duration > 50) {
+                vitalsData.tbt += entry.duration - 50;
+              }
+            }
+          });
+          try {
+            tbtObserver.observe({ type: "longtask", buffered: true });
+          } catch {
+          }
           const resources = performance.getEntriesByType("resource");
           vitalsData.resourceCount = resources.length;
           vitalsData.totalResourceSize = resources.reduce(
@@ -4756,10 +4776,113 @@ var PerformanceProfile = class {
           setTimeout(() => {
             lcpObserver.disconnect();
             clsObserver.disconnect();
+            tbtObserver.disconnect();
             resolve5(vitalsData);
           }, 3e3);
         });
       });
+      if (vitals.ttfb !== null && vitals.ttfb > 800) {
+        const canonical = buildFinding({
+          ruleId: "performance.ttfb-slow",
+          rite: "performance",
+          severity: vitals.ttfb > 1800 ? "serious" : "warning",
+          confidence: "measured",
+          title: `Time to First Byte ${Math.round(vitals.ttfb)}ms exceeds 800ms`,
+          summary: `TTFB was ${Math.round(vitals.ttfb)}ms, above the 800ms threshold${vitals.ttfb > 1800 ? ' and into the "poor" range' : ""}. Slow server response delays every subsequent render step.`,
+          where: { url },
+          evidence: [
+            {
+              kind: "metric",
+              name: "timeToFirstByte",
+              value: Math.round(vitals.ttfb),
+              unit: "ms",
+              threshold: 800
+            }
+          ],
+          investigate: [
+            "Optimize backend latency, add edge/CDN caching, and avoid blocking middleware before sending response headers."
+          ]
+        });
+        findings.push(
+          buildProfileFinding({
+            id: `${this.profileId}-ttfb-slow`,
+            profileId: this.profileId,
+            severity: vitals.ttfb > 1800 ? "error" : "warning",
+            category: "performance",
+            message: canonical.title,
+            details: { canonicalFinding: canonical, ttfb: vitals.ttfb },
+            evidence: [...canonical.evidence]
+          })
+        );
+      }
+      if (vitals.tbt > 200) {
+        const canonical = buildFinding({
+          ruleId: "performance.tbt-high",
+          rite: "performance",
+          severity: vitals.tbt > 600 ? "serious" : "warning",
+          confidence: "measured",
+          title: `Total Blocking Time ${Math.round(vitals.tbt)}ms exceeds 200ms`,
+          summary: `Long tasks blocked the main thread for ${Math.round(vitals.tbt)}ms, above the 200ms budget${vitals.tbt > 600 ? " and into severe responsiveness lag" : ""}.`,
+          where: { url },
+          evidence: [
+            {
+              kind: "metric",
+              name: "totalBlockingTime",
+              value: Math.round(vitals.tbt),
+              unit: "ms",
+              threshold: 200
+            }
+          ],
+          investigate: [
+            "Split long JavaScript tasks, defer heavy initialization, and reduce third-party script work on load."
+          ]
+        });
+        findings.push(
+          buildProfileFinding({
+            id: `${this.profileId}-tbt-high`,
+            profileId: this.profileId,
+            severity: vitals.tbt > 600 ? "error" : "warning",
+            category: "performance",
+            message: canonical.title,
+            details: { canonicalFinding: canonical, tbt: vitals.tbt },
+            evidence: [...canonical.evidence]
+          })
+        );
+      }
+      if (vitals.domNodeCount > 1500) {
+        const canonical = buildFinding({
+          ruleId: "performance.dom-size-large",
+          rite: "performance",
+          severity: vitals.domNodeCount > 3e3 ? "serious" : "warning",
+          confidence: "measured",
+          title: `DOM node count (${vitals.domNodeCount}) exceeds 1500 elements`,
+          summary: `The rendered DOM contains ${vitals.domNodeCount} nodes, above the 1500 guideline${vitals.domNodeCount > 3e3 ? " and above the 3000 critical threshold" : ""}. Large DOM trees increase layout, style, and memory cost.`,
+          where: { url },
+          evidence: [
+            {
+              kind: "metric",
+              name: "domNodeCount",
+              value: vitals.domNodeCount,
+              unit: "nodes",
+              threshold: 1500
+            }
+          ],
+          investigate: [
+            "Virtualize long lists, prune unnecessary wrapper elements, and defer off-screen UI subtrees."
+          ]
+        });
+        findings.push(
+          buildProfileFinding({
+            id: `${this.profileId}-dom-size`,
+            profileId: this.profileId,
+            severity: vitals.domNodeCount > 3e3 ? "error" : "warning",
+            category: "performance",
+            message: canonical.title,
+            details: { canonicalFinding: canonical, domNodeCount: vitals.domNodeCount },
+            evidence: [...canonical.evidence]
+          })
+        );
+      }
       if (vitals.fcp && vitals.fcp > 1800) {
         const canonical = buildFinding({
           ruleId: "performance.fcp-slow",
@@ -5035,7 +5158,7 @@ var PerformanceProfile = class {
       findings,
       screenshots: [],
       metadata: {
-        browserEngine: "webkit",
+        browserEngine: "chromium",
         browserVersion: metadata || "unknown",
         nodeVersion: process.version
       }
