@@ -9,6 +9,7 @@ import { TestReport } from '../types';
 import { ReportGenerator, ReportOptions, GeneratedReport } from './types';
 import { HTMLReportGenerator } from './html-generator';
 import { MarkdownReportGenerator } from './markdown-generator';
+import { SarifReportGenerator } from './sarif-generator';
 
 const SCREENSHOTS_DIR = path.join(process.cwd(), '.hauntview', 'screenshots');
 
@@ -34,8 +35,16 @@ export class ZipReportGenerator implements ReportGenerator {
     });
     zip.file('hauntview-report.md', mdReport.content);
 
-    // 3. Add Structured JSON Data
+    // 3. Add Structured JSON & SARIF 2.1.0 Data
     zip.file('hauntview-report.json', JSON.stringify(report, null, 2));
+
+    const sarifGen = new SarifReportGenerator();
+    const sarifReport = await sarifGen.generate(report, {
+      ...options,
+      format: 'sarif',
+      includeScreenshots: false,
+    });
+    zip.file('hauntview-report.sarif', sarifReport.content);
 
     // 4. Add screenshots/ Directory with all captured plates
     const screenshotsFolder = zip.folder('screenshots');

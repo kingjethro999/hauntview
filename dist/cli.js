@@ -4,7 +4,7 @@
 import { Command } from "commander";
 
 // src/version.ts
-var VERSION = "0.7.1";
+var VERSION = "0.7.2";
 
 // src/cli/runner.ts
 import * as fs10 from "fs";
@@ -3074,6 +3074,121 @@ Consider implementing suggestions from info messages for further optimization.
 import JSZip from "jszip";
 import fs3 from "fs/promises";
 import path3 from "path";
+
+// src/reports/sarif-generator.ts
+function mapSeverityToSarifLevel(severity) {
+  switch (severity) {
+    case "error":
+      return "error";
+    case "warning":
+      return "warning";
+    case "info":
+    default:
+      return "note";
+  }
+}
+function deriveRuleId(finding) {
+  const canonical = finding.details?.canonicalFinding;
+  if (canonical?.ruleId) return canonical.ruleId;
+  return `${finding.profileId}.${finding.category || finding.id}`;
+}
+var SarifReportGenerator = class {
+  async generate(report, _options) {
+    const allFindings = report.profileResults.flatMap((r) => r.findings);
+    const rulesMap = /* @__PURE__ */ new Map();
+    const results = allFindings.map((finding) => {
+      const ruleId = deriveRuleId(finding);
+      const level = mapSeverityToSarifLevel(finding.severity);
+      if (!rulesMap.has(ruleId)) {
+        rulesMap.set(ruleId, {
+          id: ruleId,
+          name: ruleId,
+          shortDescription: {
+            text: finding.message.slice(0, 200)
+          },
+          defaultConfiguration: { level },
+          properties: {
+            category: finding.category
+          }
+        });
+      }
+      const artifactUri = finding.location?.file || report.url;
+      const logicalLocationName = finding.location?.selector || finding.profileId;
+      return {
+        ruleId,
+        level,
+        message: {
+          text: `[${finding.profileId}] ${finding.message}`
+        },
+        locations: [
+          {
+            physicalLocation: {
+              artifactLocation: {
+                uri: artifactUri
+              },
+              ...finding.location?.line ? {
+                region: {
+                  startLine: finding.location.line,
+                  ...finding.location.column ? { startColumn: finding.location.column } : {}
+                }
+              } : {}
+            },
+            logicalLocations: [
+              {
+                name: logicalLocationName,
+                kind: "element"
+              }
+            ]
+          }
+        ],
+        properties: {
+          profileId: finding.profileId,
+          category: finding.category,
+          canonicalHash: finding.canonicalHash,
+          evidenceCount: finding.evidence.length
+        }
+      };
+    });
+    const sarif = {
+      $schema: "https://json.schemastore.org/sarif-2.1.0.json",
+      version: "2.1.0",
+      runs: [
+        {
+          tool: {
+            driver: {
+              name: "HauntView",
+              version: VERSION,
+              informationUri: "https://github.com/kingjethro999/hauntview",
+              rules: Array.from(rulesMap.values())
+            }
+          },
+          invocations: [
+            {
+              executionSuccessful: true,
+              startTimeUtc: new Date(report.startTime).toISOString(),
+              endTimeUtc: new Date(report.endTime).toISOString()
+            }
+          ],
+          results,
+          properties: {
+            reportId: report.id,
+            targetUrl: report.url,
+            resilienceScore: report.summary.resilienceScore,
+            grade: report.summary.grade
+          }
+        }
+      ]
+    };
+    return {
+      format: "sarif",
+      content: JSON.stringify(sarif, null, 2),
+      filename: `hauntview-report-${report.id}.sarif`,
+      mimeType: "application/sarif+json"
+    };
+  }
+};
+
+// src/reports/zip-generator.ts
 var SCREENSHOTS_DIR = path3.join(process.cwd(), ".hauntview", "screenshots");
 var ZipReportGenerator = class {
   async generate(report, options) {
@@ -3093,6 +3208,13 @@ var ZipReportGenerator = class {
     });
     zip.file("hauntview-report.md", mdReport.content);
     zip.file("hauntview-report.json", JSON.stringify(report, null, 2));
+    const sarifGen = new SarifReportGenerator();
+    const sarifReport = await sarifGen.generate(report, {
+      ...options,
+      format: "sarif",
+      includeScreenshots: false
+    });
+    zip.file("hauntview-report.sarif", sarifReport.content);
     const screenshotsFolder = zip.folder("screenshots");
     const allScreenshots = report.profileResults.flatMap((p) => p.screenshots || []).filter((s) => s && s.fileName);
     const addedFiles = /* @__PURE__ */ new Set();
@@ -3159,6 +3281,8 @@ var ReportFactory = class {
         return new MarkdownReportGenerator();
       case "json":
         return new JSONReportGenerator();
+      case "sarif":
+        return new SarifReportGenerator();
       case "zip":
       case "bundle":
         return new ZipReportGenerator();
@@ -3167,7 +3291,7 @@ var ReportFactory = class {
     }
   }
   static getAvailableFormats() {
-    return ["zip", "html", "markdown", "json"];
+    return ["zip", "html", "markdown", "json", "sarif"];
   }
   static getFormatInfo(format) {
     const info = {
@@ -3190,6 +3314,11 @@ var ReportFactory = class {
         mime: "application/json",
         extension: "json",
         description: "Raw JSON data for programmatic access"
+      },
+      sarif: {
+        mime: "application/sarif+json",
+        extension: "sarif",
+        description: "SARIF 2.1.0 output for GitHub Code Scanning and CI pipelines"
       }
     };
     return info[format.toLowerCase()] || info.html;

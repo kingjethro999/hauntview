@@ -800,7 +800,7 @@ export class HauntViewEngine {
   async generateReport(report: TestReport, options: ReportGenerationOptions) {
     const generator = ReportFactory.createGenerator(options.format);
     return generator.generate(report, {
-      format: options.format as 'html' | 'markdown' | 'json',
+      format: options.format,
       includeScreenshots: options.includeScreenshots ?? true,
     });
   }

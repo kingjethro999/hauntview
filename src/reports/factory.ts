@@ -7,6 +7,7 @@ import { HTMLReportGenerator } from './html-generator';
 import { MarkdownReportGenerator } from './markdown-generator';
 import { ZipReportGenerator } from './zip-generator';
 import { JSONReportGenerator } from './json-generator';
+import { SarifReportGenerator } from './sarif-generator';
 
 export class ReportFactory {
   static createGenerator(format: string): ReportGenerator {
@@ -18,6 +19,8 @@ export class ReportFactory {
         return new MarkdownReportGenerator();
       case 'json':
         return new JSONReportGenerator();
+      case 'sarif':
+        return new SarifReportGenerator();
       case 'zip':
       case 'bundle':
         return new ZipReportGenerator();
@@ -27,7 +30,7 @@ export class ReportFactory {
   }
 
   static getAvailableFormats(): string[] {
-    return ['zip', 'html', 'markdown', 'json'];
+    return ['zip', 'html', 'markdown', 'json', 'sarif'];
   }
 
   static getFormatInfo(format: string): { mime: string; extension: string; description: string } {
@@ -51,6 +54,11 @@ export class ReportFactory {
         mime: 'application/json',
         extension: 'json',
         description: 'Raw JSON data for programmatic access',
+      },
+      sarif: {
+        mime: 'application/sarif+json',
+        extension: 'sarif',
+        description: 'SARIF 2.1.0 output for GitHub Code Scanning and CI pipelines',
       },
     };
 

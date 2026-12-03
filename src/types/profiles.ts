@@ -207,7 +207,7 @@ export interface TestExecutionOptions {
  * Report generation options
  */
 export interface ReportGenerationOptions {
-  format: 'html' | 'markdown' | 'json';
+  format: 'html' | 'markdown' | 'json' | 'sarif' | 'zip';
   outputPath: string;
   includeScreenshots?: boolean;
   groupByCategory?: boolean;

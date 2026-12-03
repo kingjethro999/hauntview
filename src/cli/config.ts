@@ -14,7 +14,7 @@ import {
   probeDirectoryWritability,
 } from '../core/platform';
 
-export type ReportFormat = 'zip' | 'html' | 'markdown' | 'json';
+export type ReportFormat = 'zip' | 'html' | 'markdown' | 'json' | 'sarif';
 
 export interface CliConfig {
   defaultFormats: ReportFormat[];

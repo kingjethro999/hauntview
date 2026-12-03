@@ -4,7 +4,7 @@
 
 import { TestReport } from '../types';
 
-export type ReportFormat = 'html' | 'markdown' | 'json' | 'zip';
+export type ReportFormat = 'html' | 'markdown' | 'json' | 'sarif' | 'zip';
 
 export interface ReportOptions {
   format: ReportFormat;
