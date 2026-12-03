@@ -12,6 +12,9 @@ const nextConfig: NextConfig = {
     NEXT_PUBLIC_APP_VERSION: appVersion,
   },
   /* config options here */
+  experimental: {
+    agentUpgrade: 'security',
+  },
   cacheComponents: true,
   partialPrefetching: true,
   serverExternalPackages: [

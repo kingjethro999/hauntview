@@ -4,7 +4,7 @@ Local-first website resilience, accessibility, failure-mode and visual regressio
 
 ## Stack
 
-- **Next.js 16.4.3** (App Router) + React 19 + TypeScript (ESM) — see the auto-generated block below; this Next version has breaking changes, check `node_modules/next/dist/docs/` before writing Next.js code
+- **Next.js 16.5.0** (App Router) + React 19 + TypeScript (ESM) — see the auto-generated block below; this Next version has breaking changes, check `node_modules/next/dist/docs/` before writing Next.js code
 - **Playwright** for browser automation; **@axe-core/playwright** for a11y
 - **Zustand** + localStorage (web UI) / **better-sqlite3** (CLI, MCP, REST)
 - **pixelmatch** for visual diffs, **zod** for contracts, **commander** for the CLI, **@modelcontextprotocol/server** for MCP
