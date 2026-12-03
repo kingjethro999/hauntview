@@ -4,7 +4,7 @@
 import { Command } from "commander";
 
 // src/version.ts
-var VERSION = "0.6.7";
+var VERSION = "0.6.8";
 
 // src/cli/runner.ts
 import * as fs10 from "fs";
