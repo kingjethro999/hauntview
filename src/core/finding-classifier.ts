@@ -47,10 +47,14 @@ export class FindingClassifier {
     // Match against classification rules
     for (const rule of this.rules) {
       if (rule.pattern.test(finding.message)) {
+        // Invariant: findings with heuristic confidence may never exceed 'warning' severity
+        const resolvedSeverity =
+          this.isHeuristicFinding(finding) && rule.severity === 'error' ? 'warning' : rule.severity;
+
         const canonical: Finding = {
           ...finding,
           category: rule.category,
-          severity: rule.severity,
+          severity: resolvedSeverity,
           message: rule.canonical,
           canonicalHash: this.hashFinding(rule.canonical),
         };
@@ -266,17 +270,27 @@ export class FindingClassifier {
     ];
   }
 
+  private isHeuristicFinding(finding: Finding): boolean {
+    const canonical = finding.details?.canonicalFinding as { confidence?: string } | undefined;
+    return canonical?.confidence === 'heuristic';
+  }
+
   /**
-   * Classify by heuristic when no rule matches
+   * Classify by heuristic when no rule matches.
+   * Invariant: heuristic classification may never escalate severity above 'warning'.
    */
   private classifyByHeuristic(finding: Finding, cacheKey: string): ClassificationResult {
     // Infer category from message content
     const category = finding.category || 'general';
-    let severity = finding.severity || 'info';
+    const heuristicConfidence = this.isHeuristicFinding(finding);
+    let severity: 'error' | 'warning' | 'info' = finding.severity || 'info';
 
-    if (finding.message.toLowerCase().includes('error')) {
-      severity = 'error';
-    } else if (finding.message.toLowerCase().includes('warning')) {
+    if (heuristicConfidence && severity === 'error') {
+      severity = 'warning';
+    } else if (severity === 'info' && finding.message.toLowerCase().includes('warning')) {
+      severity = 'warning';
+    } else if (severity === 'info' && finding.message.toLowerCase().includes('error')) {
+      // Heuristic keyword detection is capped at 'warning' (never 'error')
       severity = 'warning';
     }
 

@@ -4,7 +4,7 @@
 import { Command } from "commander";
 
 // src/version.ts
-var VERSION = "0.4.8";
+var VERSION = "0.4.9";
 
 // src/cli/runner.ts
 import * as fs8 from "fs";
@@ -903,10 +903,11 @@ var FindingClassifier = class {
     }
     for (const rule of this.rules) {
       if (rule.pattern.test(finding.message)) {
+        const resolvedSeverity = this.isHeuristicFinding(finding) && rule.severity === "error" ? "warning" : rule.severity;
         const canonical = {
           ...finding,
           category: rule.category,
-          severity: rule.severity,
+          severity: resolvedSeverity,
           message: rule.canonical,
           canonicalHash: this.hashFinding(rule.canonical)
         };
@@ -1079,15 +1080,23 @@ var FindingClassifier = class {
       }
     ];
   }
+  isHeuristicFinding(finding) {
+    const canonical = finding.details?.canonicalFinding;
+    return canonical?.confidence === "heuristic";
+  }
   /**
-   * Classify by heuristic when no rule matches
+   * Classify by heuristic when no rule matches.
+   * Invariant: heuristic classification may never escalate severity above 'warning'.
    */
   classifyByHeuristic(finding, cacheKey) {
     const category = finding.category || "general";
+    const heuristicConfidence = this.isHeuristicFinding(finding);
     let severity = finding.severity || "info";
-    if (finding.message.toLowerCase().includes("error")) {
-      severity = "error";
-    } else if (finding.message.toLowerCase().includes("warning")) {
+    if (heuristicConfidence && severity === "error") {
+      severity = "warning";
+    } else if (severity === "info" && finding.message.toLowerCase().includes("warning")) {
+      severity = "warning";
+    } else if (severity === "info" && finding.message.toLowerCase().includes("error")) {
       severity = "warning";
     }
     const canonical = {
