@@ -3,11 +3,15 @@
  * Validates external and local target URLs before Playwright navigation.
  */
 
+import dns from 'node:dns/promises';
 import ipaddr from 'ipaddr.js';
 import { z } from 'zod';
 
+export type DnsLookupFn = (hostname: string) => Promise<Array<{ address: string }>>;
+
 export interface UrlSafetyOptions {
   allowLocal?: boolean;
+  dnsLookup?: DnsLookupFn;
 }
 
 export interface UrlValidationResult {
@@ -170,4 +174,57 @@ export function validateTargetUrl(
   }
 
   return { valid: true, normalizedUrl: parsed.toString() };
+}
+
+/**
+ * Async SSRF guard that resolves DNS A/AAAA records and verifies every resolved
+ * IP address against `isSafeIp`, closing DNS rebinding and nip.io-style bypasses.
+ */
+export async function validateTargetUrlWithDns(
+  input: string,
+  options: UrlSafetyOptions = { allowLocal: true }
+): Promise<UrlValidationResult> {
+  const lexical = validateTargetUrl(input, options);
+  if (!lexical.valid) {
+    return lexical;
+  }
+
+  const allowLocal = options.allowLocal ?? true;
+  const parsed = new URL(lexical.normalizedUrl || input.trim());
+  const hostname = parsed.hostname.toLowerCase();
+  const rawHost =
+    hostname.startsWith('[') && hostname.endsWith(']') ? hostname.slice(1, -1) : hostname;
+
+  const isLocalHostName =
+    rawHost === 'localhost' ||
+    rawHost.endsWith('.localhost') ||
+    rawHost.endsWith('.local') ||
+    rawHost.endsWith('.test');
+
+  if (isLocalHostName || ipaddr.isValid(rawHost)) {
+    return lexical;
+  }
+
+  const lookup: DnsLookupFn = options.dnsLookup ?? ((h) => dns.lookup(h, { all: true }));
+  let records: Array<{ address: string }>;
+  try {
+    records = await lookup(rawHost);
+  } catch {
+    return { valid: false, error: `Could not resolve hostname ${rawHost}` };
+  }
+
+  if (!records || records.length === 0) {
+    return { valid: false, error: `Could not resolve hostname ${rawHost}` };
+  }
+
+  for (const record of records) {
+    if (!isSafeIp(record.address, allowLocal)) {
+      return {
+        valid: false,
+        error: `Hostname ${rawHost} resolved to blocked IP address ${record.address}`,
+      };
+    }
+  }
+
+  return lexical;
 }
