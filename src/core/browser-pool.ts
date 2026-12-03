@@ -86,6 +86,9 @@ export class BrowserPool {
         width: profileContext.viewport.width,
         height: profileContext.viewport.height,
       },
+      ...(profileContext.viewport.deviceScaleFactor !== undefined
+        ? { deviceScaleFactor: profileContext.viewport.deviceScaleFactor }
+        : {}),
       isMobile: profileContext.viewport.isMobile,
       hasTouch: profileContext.viewport.hasTouch,
       userAgent: profileContext.userAgent,

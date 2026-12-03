@@ -4,7 +4,7 @@
 import { Command } from "commander";
 
 // src/version.ts
-var VERSION = "0.4.2";
+var VERSION = "0.4.3";
 
 // src/cli/runner.ts
 import * as fs8 from "fs";
@@ -541,6 +541,7 @@ var BrowserPool = class {
         width: profileContext.viewport.width,
         height: profileContext.viewport.height
       },
+      ...profileContext.viewport.deviceScaleFactor !== void 0 ? { deviceScaleFactor: profileContext.viewport.deviceScaleFactor } : {},
       isMobile: profileContext.viewport.isMobile,
       hasTouch: profileContext.viewport.hasTouch,
       userAgent: profileContext.userAgent,
