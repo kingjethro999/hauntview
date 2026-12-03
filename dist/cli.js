@@ -4,7 +4,7 @@
 import { Command } from "commander";
 
 // src/version.ts
-var VERSION = "0.6.1";
+var VERSION = "0.6.2";
 
 // src/cli/runner.ts
 import * as fs8 from "fs";
@@ -9332,6 +9332,7 @@ var HauntViewEngine = class {
             findingsCount: 0,
             error: error instanceof Error ? error.message : String(error)
           });
+          profileResults.push(this.buildFailedProfileResult(profile.id, profile.name, error));
         }
       }
     } else {
@@ -9379,26 +9380,7 @@ var HauntViewEngine = class {
             findingsCount: 0,
             error: error instanceof Error ? error.message : String(error)
           });
-          const failedResult = {
-            profileId: profile.id,
-            profileName: profile.name,
-            success: false,
-            startTime: Date.now(),
-            endTime: Date.now(),
-            duration: 0,
-            findings: [],
-            screenshots: [],
-            error: {
-              message: error instanceof Error ? error.message : String(error),
-              stack: error instanceof Error ? error.stack : void 0
-            },
-            metadata: {
-              browserEngine: "playwright",
-              browserVersion: "unknown",
-              nodeVersion: process.version
-            }
-          };
-          return failedResult;
+          return this.buildFailedProfileResult(profile.id, profile.name, error);
         }
       });
       for (const res of rawResults) {
@@ -9416,6 +9398,28 @@ var HauntViewEngine = class {
       profileResults
     );
     return testReport;
+  }
+  buildFailedProfileResult(profileId, profileName, error) {
+    const now = Date.now();
+    return {
+      profileId,
+      profileName,
+      success: false,
+      startTime: now,
+      endTime: now,
+      duration: 0,
+      findings: [],
+      screenshots: [],
+      error: {
+        message: error instanceof Error ? error.message : String(error),
+        stack: error instanceof Error ? error.stack : void 0
+      },
+      metadata: {
+        browserEngine: "playwright",
+        browserVersion: "unknown",
+        nodeVersion: process.version
+      }
+    };
   }
   /**
    * Execute a single profile

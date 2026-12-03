@@ -240,6 +240,7 @@ export class HauntViewEngine {
             findingsCount: 0,
             error: error instanceof Error ? error.message : String(error),
           });
+          profileResults.push(this.buildFailedProfileResult(profile.id, profile.name, error));
         }
       }
     } else {
@@ -293,26 +294,7 @@ export class HauntViewEngine {
             findingsCount: 0,
             error: error instanceof Error ? error.message : String(error),
           });
-          const failedResult: ProfileResult = {
-            profileId: profile.id,
-            profileName: profile.name,
-            success: false,
-            startTime: Date.now(),
-            endTime: Date.now(),
-            duration: 0,
-            findings: [],
-            screenshots: [],
-            error: {
-              message: error instanceof Error ? error.message : String(error),
-              stack: error instanceof Error ? error.stack : undefined,
-            },
-            metadata: {
-              browserEngine: 'playwright',
-              browserVersion: 'unknown',
-              nodeVersion: process.version,
-            },
-          };
-          return failedResult;
+          return this.buildFailedProfileResult(profile.id, profile.name, error);
         },
       });
 
@@ -335,6 +317,33 @@ export class HauntViewEngine {
     );
 
     return testReport;
+  }
+
+  private buildFailedProfileResult(
+    profileId: string,
+    profileName: string,
+    error: unknown
+  ): ProfileResult {
+    const now = Date.now();
+    return {
+      profileId,
+      profileName,
+      success: false,
+      startTime: now,
+      endTime: now,
+      duration: 0,
+      findings: [],
+      screenshots: [],
+      error: {
+        message: error instanceof Error ? error.message : String(error),
+        stack: error instanceof Error ? error.stack : undefined,
+      },
+      metadata: {
+        browserEngine: 'playwright',
+        browserVersion: 'unknown',
+        nodeVersion: process.version,
+      },
+    };
   }
 
   /**
