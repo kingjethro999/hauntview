@@ -10,3 +10,9 @@ export { calculateResilienceScore, gradeForScore } from './resilience-scorer';
 export type { ResilienceGrade, ResilienceScoreResult } from './resilience-scorer';
 export { evaluateQualityGate, FailOnLevelSchema, QualityGatePolicySchema } from './quality-gate';
 export type { FailOnLevel, QualityGatePolicy, QualityGateResult } from './quality-gate';
+export { applySuppressions, SuppressionRuleSchema } from './suppression-engine';
+export type {
+  SuppressedFindingRecord,
+  SuppressionResult,
+  SuppressionRule,
+} from './suppression-engine';
