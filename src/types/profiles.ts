@@ -93,7 +93,12 @@ export interface ProfileResult {
 }
 
 /**
- * Combined results from all 16 profiles
+ * Deterministic resilience health grade derived from score (0-100).
+ */
+export type ResilienceGrade = 'A+' | 'A' | 'B' | 'C' | 'D' | 'F';
+
+/**
+ * Combined results from all testing profiles
  */
 export interface TestReport {
   id: string;
@@ -114,6 +119,10 @@ export interface TestReport {
     };
     findingsByCategory: Record<string, number>;
     canonicalizedFindings: number;
+    resilienceScore?: number;
+    grade?: ResilienceGrade;
+    categoryScores?: Record<string, number>;
+    suppressedFindings?: number;
   };
 }
 

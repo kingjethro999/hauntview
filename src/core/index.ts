@@ -6,3 +6,5 @@ export { BrowserPool } from './browser-pool';
 export { ScreenshotManager } from './screenshot-manager';
 export { FindingClassifier } from './finding-classifier';
 export { ProfileManager } from './profile-manager';
+export { calculateResilienceScore, gradeForScore } from './resilience-scorer';
+export type { ResilienceGrade, ResilienceScoreResult } from './resilience-scorer';
