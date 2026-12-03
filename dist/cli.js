@@ -4,14 +4,16 @@
 import { Command } from "commander";
 
 // src/version.ts
-var VERSION = "0.6.3";
+var VERSION = "0.6.4";
 
 // src/cli/runner.ts
-import * as fs8 from "fs";
-import * as path8 from "path";
+import * as fs10 from "fs";
+import * as path10 from "path";
 import { checkbox } from "@inquirer/prompts";
 
 // src/engine.ts
+import * as fs5 from "node:fs";
+import * as path5 from "node:path";
 import { chromium, webkit, firefox } from "playwright";
 
 // src/core/browser-launch.ts
@@ -1413,9 +1415,9 @@ var ScreenshotManager = class {
       PNG.bitblt(img1, canvas1, 0, 0, img1.width, img1.height, 0, 0);
       PNG.bitblt(img2, canvas2, 0, 0, img2.width, img2.height, 0, 0);
       const pixelmatchModule = await import("pixelmatch");
-      const pixelmatch = pixelmatchModule.default || pixelmatchModule;
+      const pixelmatch2 = pixelmatchModule.default || pixelmatchModule;
       const diff = new PNG({ width, height });
-      const pixelDifference = pixelmatch(canvas1.data, canvas2.data, diff.data, width, height, {
+      const pixelDifference = pixelmatch2(canvas1.data, canvas2.data, diff.data, width, height, {
         threshold: 0.1
       });
       const totalPixels = width * height;
@@ -1526,6 +1528,127 @@ var ScreenshotManager = class {
     };
   }
 };
+
+// src/core/visual-diff.ts
+import fs2 from "fs";
+import path2 from "path";
+import { PNG as PNG2 } from "pngjs";
+import pixelmatch from "pixelmatch";
+var MAX_HEIGHT = 12e3;
+async function computeDiff(baselinePath, apparitionPath, outputPath, maskedRegions = []) {
+  const baselineBuffer = fs2.readFileSync(baselinePath);
+  const apparitionBuffer = fs2.readFileSync(apparitionPath);
+  const baselinePng = PNG2.sync.read(baselineBuffer);
+  const apparitionPng = PNG2.sync.read(apparitionBuffer);
+  const rawWidth = Math.max(baselinePng.width, apparitionPng.width);
+  const rawHeight = Math.min(Math.max(baselinePng.height, apparitionPng.height), MAX_HEIGHT);
+  const canvasA = new PNG2({ width: rawWidth, height: rawHeight });
+  const canvasB = new PNG2({ width: rawWidth, height: rawHeight });
+  const blitHeight = (src) => Math.min(src.height, rawHeight);
+  PNG2.bitblt(baselinePng, canvasA, 0, 0, baselinePng.width, blitHeight(baselinePng), 0, 0);
+  PNG2.bitblt(apparitionPng, canvasB, 0, 0, apparitionPng.width, blitHeight(apparitionPng), 0, 0);
+  for (const region of maskedRegions) {
+    applyMask(canvasA, region);
+    applyMask(canvasB, region);
+  }
+  const diffPng = new PNG2({ width: rawWidth, height: rawHeight });
+  const changedPixels = pixelmatch(canvasA.data, canvasB.data, diffPng.data, rawWidth, rawHeight, {
+    threshold: 0.1,
+    includeAA: false
+  });
+  const totalPixels = rawWidth * rawHeight;
+  const changedRatio = totalPixels > 0 ? changedPixels / totalPixels : 0;
+  const outputDir = path2.dirname(outputPath);
+  fs2.mkdirSync(outputDir, { recursive: true });
+  const diffBuffer = PNG2.sync.write(diffPng);
+  fs2.writeFileSync(outputPath, diffBuffer);
+  const changedMask = buildChangedMask(canvasA, canvasB, rawWidth, rawHeight, 0.1);
+  const changeRegions = clusterChangedRegions(changedMask, rawWidth, rawHeight);
+  return {
+    changedRatio,
+    ectoplasmPath: outputPath,
+    changeRegions,
+    maskedRegions
+  };
+}
+function applyMask(png, region) {
+  const x2 = Math.min(region.x + region.width, png.width);
+  const y2 = Math.min(region.y + region.height, png.height);
+  for (let y = Math.max(0, region.y); y < y2; y++) {
+    for (let x = Math.max(0, region.x); x < x2; x++) {
+      const idx = (y * png.width + x) * 4;
+      png.data[idx] = 0;
+      png.data[idx + 1] = 0;
+      png.data[idx + 2] = 0;
+      png.data[idx + 3] = 0;
+    }
+  }
+}
+function buildChangedMask(canvasA, canvasB, width, height, threshold) {
+  const mask = new Uint8Array(width * height);
+  const thresholdByte = threshold * 255;
+  for (let i = 0; i < width * height; i++) {
+    const p = i * 4;
+    const dr = Math.abs(canvasA.data[p] - canvasB.data[p]);
+    const dg = Math.abs(canvasA.data[p + 1] - canvasB.data[p + 1]);
+    const db = Math.abs(canvasA.data[p + 2] - canvasB.data[p + 2]);
+    const da = Math.abs(canvasA.data[p + 3] - canvasB.data[p + 3]);
+    if (dr > thresholdByte || dg > thresholdByte || db > thresholdByte || da > thresholdByte) {
+      mask[i] = 1;
+    }
+  }
+  return mask;
+}
+function clusterChangedRegions(changedMask, width, height) {
+  const visited = new Uint8Array(width * height);
+  const regions = [];
+  for (let startY = 0; startY < height; startY++) {
+    for (let startX = 0; startX < width; startX++) {
+      const idx = startY * width + startX;
+      if (visited[idx] || !changedMask[idx]) {
+        visited[idx] = 1;
+        continue;
+      }
+      const queue = [idx];
+      visited[idx] = 1;
+      let minX = startX;
+      let maxX = startX;
+      let minY = startY;
+      let maxY = startY;
+      let head = 0;
+      while (head < queue.length) {
+        const cur = queue[head++];
+        const cy = Math.floor(cur / width);
+        const cx = cur % width;
+        if (cx < minX) minX = cx;
+        if (cx > maxX) maxX = cx;
+        if (cy < minY) minY = cy;
+        if (cy > maxY) maxY = cy;
+        const neighbours = [
+          cy > 0 ? cur - width : -1,
+          cy < height - 1 ? cur + width : -1,
+          cx > 0 ? cur - 1 : -1,
+          cx < width - 1 ? cur + 1 : -1
+        ];
+        for (const nb of neighbours) {
+          if (nb < 0 || visited[nb]) continue;
+          if (changedMask[nb]) {
+            visited[nb] = 1;
+            queue.push(nb);
+          }
+        }
+      }
+      regions.push({
+        x: minX,
+        y: minY,
+        width: maxX - minX + 1,
+        height: maxY - minY + 1
+      });
+    }
+  }
+  regions.sort((a, b) => b.width * b.height - a.width * a.height);
+  return regions.slice(0, 20);
+}
 
 // src/reports/html-generator.ts
 var HTMLReportGenerator = class {
@@ -2817,9 +2940,9 @@ Consider implementing suggestions from info messages for further optimization.
 
 // src/reports/zip-generator.ts
 import JSZip from "jszip";
-import fs2 from "fs/promises";
-import path2 from "path";
-var SCREENSHOTS_DIR = path2.join(process.cwd(), ".hauntview", "screenshots");
+import fs3 from "fs/promises";
+import path3 from "path";
+var SCREENSHOTS_DIR = path3.join(process.cwd(), ".hauntview", "screenshots");
 var ZipReportGenerator = class {
   async generate(report, options) {
     const zip = new JSZip();
@@ -2844,9 +2967,9 @@ var ZipReportGenerator = class {
     for (const screenshot of allScreenshots) {
       if (addedFiles.has(screenshot.fileName)) continue;
       addedFiles.add(screenshot.fileName);
-      const filePath = path2.join(SCREENSHOTS_DIR, screenshot.fileName);
+      const filePath = path3.join(SCREENSHOTS_DIR, screenshot.fileName);
       try {
-        const buffer = await fs2.readFile(filePath);
+        const buffer = await fs3.readFile(filePath);
         screenshotsFolder?.file(screenshot.fileName, buffer);
       } catch {
         const fallbackSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600" viewBox="0 0 800 600" fill="#0a0711">
@@ -2921,8 +3044,8 @@ var ReportFactory = class {
 };
 
 // src/core/concurrency-resolver.ts
-import * as fs3 from "fs";
-import * as path3 from "path";
+import * as fs4 from "fs";
+import * as path4 from "path";
 import * as os from "os";
 function isHostedEnvironment() {
   return process.env.RENDER === "true" || process.env.HAUNT_HOSTED === "1" || process.env.HAUNT_HOSTED === "true";
@@ -2932,9 +3055,9 @@ function isConcurrencyAllowedInHosted() {
 }
 function loadUserConfig() {
   try {
-    const configPath = path3.join(os.homedir(), ".hauntview", "config.json");
-    if (fs3.existsSync(configPath)) {
-      const content = fs3.readFileSync(configPath, "utf8");
+    const configPath = path4.join(os.homedir(), ".hauntview", "config.json");
+    if (fs4.existsSync(configPath)) {
+      const content = fs4.readFileSync(configPath, "utf8");
       return JSON.parse(content);
     }
   } catch {
@@ -3013,8 +3136,8 @@ async function navigateResilient(page, url, options = {}) {
     try {
       await Promise.race([
         page.waitForLoadState("load", { timeout: settleTimeout }),
-        new Promise((resolve4) => {
-          timer = setTimeout(resolve4, settleTimeout);
+        new Promise((resolve5) => {
+          timer = setTimeout(resolve5, settleTimeout);
         })
       ]);
     } catch {
@@ -3303,7 +3426,7 @@ var DesktopProfile = class {
     try {
       await navigateResilient(page, url);
       const clsValue = await page.evaluate(() => {
-        return new Promise((resolve4) => {
+        return new Promise((resolve5) => {
           let cls = 0;
           const observer = new PerformanceObserver((entryList) => {
             for (const entry of entryList.getEntries()) {
@@ -3315,7 +3438,7 @@ var DesktopProfile = class {
           observer.observe({ type: "layout-shift", buffered: true });
           setTimeout(() => {
             observer.disconnect();
-            resolve4(cls);
+            resolve5(cls);
           }, 3e3);
         });
       });
@@ -3870,7 +3993,7 @@ var Desktop4KProfile = class {
         );
       }
       const clsValue = await page.evaluate(() => {
-        return new Promise((resolve4) => {
+        return new Promise((resolve5) => {
           let cls = 0;
           try {
             const observer = new PerformanceObserver((entryList) => {
@@ -3883,10 +4006,10 @@ var Desktop4KProfile = class {
             observer.observe({ type: "layout-shift", buffered: true });
             setTimeout(() => {
               observer.disconnect();
-              resolve4(cls);
+              resolve5(cls);
             }, 1500);
           } catch {
-            resolve4(0);
+            resolve5(0);
           }
         });
       });
@@ -3995,7 +4118,7 @@ var ConsoleErrorsProfile = class {
       await navigateResilient(page, url);
       await page.waitForTimeout(2e3);
       const swErrors = await page.evaluate(() => {
-        return new Promise((resolve4) => {
+        return new Promise((resolve5) => {
           const errors = [];
           if ("serviceWorker" in navigator) {
             navigator.serviceWorker.getRegistrations().then((registrations) => {
@@ -4004,10 +4127,10 @@ var ConsoleErrorsProfile = class {
                   errors.push("Service Worker installation failed");
                 }
               });
-              resolve4(errors);
+              resolve5(errors);
             });
           } else {
-            resolve4([]);
+            resolve5([]);
           }
         });
       });
@@ -4458,7 +4581,7 @@ var PerformanceProfile = class {
     try {
       await navigateResilient(page, url);
       const vitals = await page.evaluate(() => {
-        return new Promise((resolve4) => {
+        return new Promise((resolve5) => {
           const vitalsData = {
             fcp: null,
             lcp: null,
@@ -4501,7 +4624,7 @@ var PerformanceProfile = class {
           setTimeout(() => {
             lcpObserver.disconnect();
             clsObserver.disconnect();
-            resolve4(vitalsData);
+            resolve5(vitalsData);
           }, 3e3);
         });
       });
@@ -8369,7 +8492,7 @@ var INTER_REQUEST_DELAY_MS = 100;
 var MAX_REDIRECTS = 5;
 var REDIRECT_STATUSES = /* @__PURE__ */ new Set([301, 302, 303, 307, 308]);
 function sleep(ms) {
-  return new Promise((resolve4) => setTimeout(resolve4, ms));
+  return new Promise((resolve5) => setTimeout(resolve5, ms));
 }
 async function fetchWithSafeRedirects(startUrl, method) {
   let currentUrl = startUrl;
@@ -9184,8 +9307,17 @@ var BROWSER_BASED_PROFILES = /* @__PURE__ */ new Set([
   "network-resilience",
   "form-resilience"
 ]);
+var VISUAL_DIFF_APPARITIONS = /* @__PURE__ */ new Set([
+  "image-failure",
+  "font-failure",
+  "js-disabled",
+  "reduced-motion",
+  "offline",
+  "network-resilience"
+]);
 var HauntViewEngine = class {
   constructor() {
+    this.screenshotDir = ".hauntview/screenshots";
     this.browsers = /* @__PURE__ */ new Map();
     this.browserLaunchPromises = /* @__PURE__ */ new Map();
     this.profileManager = new ProfileManager();
@@ -9195,7 +9327,7 @@ var HauntViewEngine = class {
       idleTimeout: 3e4
     });
     this.classifier = new FindingClassifier();
-    this.screenshotManager = new ScreenshotManager(".hauntview/screenshots");
+    this.screenshotManager = new ScreenshotManager(this.screenshotDir);
   }
   /**
    * Thread-safe browser launcher/acquirer to avoid race conditions during concurrent runs
@@ -9407,6 +9539,9 @@ var HauntViewEngine = class {
         }
       }
     }
+    if (options.computeVisualDiffs !== false) {
+      await this.attachVisualDiffs(profileResults);
+    }
     const endTime = Date.now();
     const testReport = this.aggregateResults(
       reportId,
@@ -9484,7 +9619,7 @@ var HauntViewEngine = class {
       abortErr.name = "AbortError";
       throw abortErr;
     }
-    await new Promise((resolve4, reject) => {
+    await new Promise((resolve5, reject) => {
       const cleanup = () => {
         clearTimeout(timer);
         signal?.removeEventListener("abort", onAbort);
@@ -9497,7 +9632,7 @@ var HauntViewEngine = class {
       };
       const timer = setTimeout(() => {
         cleanup();
-        resolve4();
+        resolve5();
       }, ms);
       signal?.addEventListener("abort", onAbort, { once: true });
     });
@@ -9670,6 +9805,38 @@ var HauntViewEngine = class {
     }
   }
   /**
+   * Compute baseline-vs-apparition pixel diffs when both baseline and apparition PNG plates exist on disk.
+   */
+  async attachVisualDiffs(profileResults) {
+    const baselineResult = profileResults.find(
+      (r) => (r.profileId === "desktop" || r.profileId === "desktop-1080p") && r.screenshots.length > 0 && Boolean(r.screenshots[0]?.fileName)
+    );
+    const baselineFileName = baselineResult?.screenshots[0]?.fileName;
+    if (!baselineFileName) return;
+    const baseDir = path5.resolve(this.screenshotDir);
+    const baselinePath = path5.resolve(baseDir, baselineFileName);
+    if (!baselinePath.startsWith(`${baseDir}${path5.sep}`) || !fs5.existsSync(baselinePath)) {
+      return;
+    }
+    const diffsDir = path5.join(baseDir, "diffs");
+    for (const result of profileResults) {
+      if (!VISUAL_DIFF_APPARITIONS.has(result.profileId)) continue;
+      const appFileName = result.screenshots[0]?.fileName;
+      if (!appFileName) continue;
+      const apparitionPath = path5.resolve(baseDir, appFileName);
+      if (!apparitionPath.startsWith(`${baseDir}${path5.sep}`) || !fs5.existsSync(apparitionPath)) {
+        continue;
+      }
+      try {
+        await fs5.promises.mkdir(diffsDir, { recursive: true });
+        const outputPath = path5.join(diffsDir, `${result.profileId}-vs-baseline-${Date.now()}.png`);
+        result.visualDiff = await computeDiff(baselinePath, apparitionPath, outputPath);
+      } catch (err) {
+        console.warn(`Could not compute visual diff for ${result.profileId}:`, err);
+      }
+    }
+  }
+  /**
    * Aggregate profile results into test report
    */
   aggregateResults(reportId, url, startTime, endTime, profileResults) {
@@ -9738,32 +9905,32 @@ var HauntViewEngine = class {
 
 // src/lib/server/database.ts
 import Database from "better-sqlite3";
-import fs4 from "fs";
-import path4 from "path";
+import fs6 from "fs";
+import path6 from "path";
 var dbInstance = null;
 function getDatabasePath() {
   if (process.env.HAUNT_DB_PATH) {
-    const custom = path4.resolve(process.env.HAUNT_DB_PATH);
-    const parent = path4.dirname(custom);
-    if (!fs4.existsSync(parent)) {
-      fs4.mkdirSync(parent, { recursive: true });
+    const custom = path6.resolve(process.env.HAUNT_DB_PATH);
+    const parent = path6.dirname(custom);
+    if (!fs6.existsSync(parent)) {
+      fs6.mkdirSync(parent, { recursive: true });
     }
     return custom;
   }
-  const dataDir = process.env.HAUNT_DATA_DIR ? path4.resolve(process.env.HAUNT_DATA_DIR) : path4.join(process.cwd(), ".hauntview", "data");
-  if (!fs4.existsSync(dataDir)) {
-    fs4.mkdirSync(dataDir, { recursive: true });
+  const dataDir = process.env.HAUNT_DATA_DIR ? path6.resolve(process.env.HAUNT_DATA_DIR) : path6.join(process.cwd(), ".hauntview", "data");
+  if (!fs6.existsSync(dataDir)) {
+    fs6.mkdirSync(dataDir, { recursive: true });
   }
-  return path4.join(dataDir, "hauntview.db");
+  return path6.join(dataDir, "hauntview.db");
 }
 function initDatabase(dbPath) {
   if (dbInstance && !dbPath) {
     return dbInstance;
   }
   const resolvedPath = dbPath || getDatabasePath();
-  const parentDir = path4.dirname(resolvedPath);
-  if (!fs4.existsSync(parentDir)) {
-    fs4.mkdirSync(parentDir, { recursive: true });
+  const parentDir = path6.dirname(resolvedPath);
+  if (!fs6.existsSync(parentDir)) {
+    fs6.mkdirSync(parentDir, { recursive: true });
   }
   const db = new Database(resolvedPath);
   db.pragma("journal_mode = WAL");
@@ -9989,8 +10156,8 @@ function clampConcurrencyAmount(requested, recommendation) {
 
 // src/core/platform.ts
 import * as os3 from "os";
-import * as path5 from "path";
-import * as fs5 from "fs";
+import * as path7 from "path";
+import * as fs7 from "fs";
 function getPlatformInfo() {
   const p = process.platform;
   const isWindows = p === "win32";
@@ -10003,7 +10170,7 @@ function getPlatformInfo() {
       isWSL = true;
     } else {
       try {
-        const procVersion = fs5.readFileSync("/proc/version", "utf8");
+        const procVersion = fs7.readFileSync("/proc/version", "utf8");
         if (/microsoft|wsl/i.test(procVersion)) {
           isWSL = true;
         }
@@ -10035,23 +10202,23 @@ function getPlatformInfo() {
 }
 function getPlatformConfigDir() {
   if (process.env.HAUNT_CONFIG_DIR) {
-    return path5.resolve(process.env.HAUNT_CONFIG_DIR);
+    return path7.resolve(process.env.HAUNT_CONFIG_DIR);
   }
   const { isWindows, isMacOS } = getPlatformInfo();
   const home = os3.homedir();
   if (isWindows) {
-    const appData = process.env.APPDATA || (process.env.USERPROFILE ? path5.join(process.env.USERPROFILE, "AppData", "Roaming") : path5.join(home, "AppData", "Roaming"));
-    return path5.join(appData, "hauntview");
+    const appData = process.env.APPDATA || (process.env.USERPROFILE ? path7.join(process.env.USERPROFILE, "AppData", "Roaming") : path7.join(home, "AppData", "Roaming"));
+    return path7.join(appData, "hauntview");
   }
   if (isMacOS) {
-    return path5.join(home, "Library", "Preferences", "hauntview");
+    return path7.join(home, "Library", "Preferences", "hauntview");
   }
-  const xdgConfig = process.env.XDG_CONFIG_HOME || path5.join(home, ".config");
-  return path5.join(xdgConfig, "hauntview");
+  const xdgConfig = process.env.XDG_CONFIG_HOME || path7.join(home, ".config");
+  return path7.join(xdgConfig, "hauntview");
 }
 function expandEnvironmentPath(rawPath, baseDir = process.cwd()) {
   if (!rawPath || !rawPath.trim()) {
-    return path5.normalize(baseDir);
+    return path7.normalize(baseDir);
   }
   let expanded = rawPath.trim();
   expanded = expanded.replace(/%([^%]+)%/g, (_, varName) => {
@@ -10064,22 +10231,22 @@ function expandEnvironmentPath(rawPath, baseDir = process.cwd()) {
   if (expanded === "~" || expanded === "~/" || expanded === "~\\") {
     expanded = home;
   } else if (expanded.startsWith("~/") || expanded.startsWith("~\\")) {
-    expanded = path5.join(home, expanded.slice(2));
+    expanded = path7.join(home, expanded.slice(2));
   } else if (expanded === ".") {
     expanded = baseDir;
   } else {
-    expanded = path5.resolve(baseDir, expanded);
+    expanded = path7.resolve(baseDir, expanded);
   }
-  return path5.normalize(expanded);
+  return path7.normalize(expanded);
 }
 function probeDirectoryWritability(dirPath) {
-  const probeFile = path5.join(
+  const probeFile = path7.join(
     dirPath,
     `.hauntview-probe-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.tmp`
   );
   try {
-    fs5.writeFileSync(probeFile, "ok", "utf8");
-    fs5.unlinkSync(probeFile);
+    fs7.writeFileSync(probeFile, "ok", "utf8");
+    fs7.unlinkSync(probeFile);
     return { writable: true };
   } catch (err) {
     return {
@@ -10101,7 +10268,7 @@ function getTerminalCapabilities() {
       shellName = "Windows Console";
     }
   } else {
-    shellName = process.env.SHELL ? path5.basename(process.env.SHELL) : "sh";
+    shellName = process.env.SHELL ? path7.basename(process.env.SHELL) : "sh";
   }
   let supportsUnicode = false;
   if (isWindows) {
@@ -10148,20 +10315,20 @@ function detectEdgeBrowser() {
   const { isWindows, isMacOS, isLinux } = getPlatformInfo();
   if (isWindows) {
     const candidates = [
-      process.env["ProgramFiles(x86)"] ? path5.join(
+      process.env["ProgramFiles(x86)"] ? path7.join(
         process.env["ProgramFiles(x86)"],
         "Microsoft",
         "Edge",
         "Application",
         "msedge.exe"
       ) : null,
-      process.env.ProgramFiles ? path5.join(process.env.ProgramFiles, "Microsoft", "Edge", "Application", "msedge.exe") : null,
-      process.env.LOCALAPPDATA ? path5.join(process.env.LOCALAPPDATA, "Microsoft", "Edge", "Application", "msedge.exe") : null,
+      process.env.ProgramFiles ? path7.join(process.env.ProgramFiles, "Microsoft", "Edge", "Application", "msedge.exe") : null,
+      process.env.LOCALAPPDATA ? path7.join(process.env.LOCALAPPDATA, "Microsoft", "Edge", "Application", "msedge.exe") : null,
       "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
       "C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe"
     ].filter(Boolean);
     for (const candidate of candidates) {
-      if (fs5.existsSync(candidate)) {
+      if (fs7.existsSync(candidate)) {
         return {
           installed: true,
           executablePath: candidate,
@@ -10176,7 +10343,7 @@ function detectEdgeBrowser() {
   }
   if (isMacOS) {
     const macPath = "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge";
-    if (fs5.existsSync(macPath)) {
+    if (fs7.existsSync(macPath)) {
       return {
         installed: true,
         executablePath: macPath,
@@ -10192,7 +10359,7 @@ function detectEdgeBrowser() {
       "/usr/bin/microsoft-edge-stable"
     ];
     for (const p of linuxCandidates) {
-      if (fs5.existsSync(p)) {
+      if (fs7.existsSync(p)) {
         return {
           installed: true,
           executablePath: p,
@@ -10254,8 +10421,8 @@ function getPlatformTroubleshootingAdvice() {
 }
 
 // src/cli/config.ts
-import * as fs6 from "fs";
-import * as path6 from "path";
+import * as fs8 from "fs";
+import * as path8 from "path";
 var DEFAULT_CLI_CONFIG = {
   defaultFormats: ["zip", "html"],
   exportDir: ".",
@@ -10266,13 +10433,13 @@ function getCliConfigDir() {
   return getPlatformConfigDir();
 }
 function getCliConfigFile() {
-  return path6.join(getCliConfigDir(), "config.json");
+  return path8.join(getCliConfigDir(), "config.json");
 }
 function loadCliConfig() {
   const configFile = getCliConfigFile();
   try {
-    if (fs6.existsSync(configFile)) {
-      const data = JSON.parse(fs6.readFileSync(configFile, "utf8"));
+    if (fs8.existsSync(configFile)) {
+      const data = JSON.parse(fs8.readFileSync(configFile, "utf8"));
       return {
         defaultFormats: Array.isArray(data.defaultFormats) ? data.defaultFormats : DEFAULT_CLI_CONFIG.defaultFormats,
         exportDir: typeof data.exportDir === "string" ? data.exportDir : DEFAULT_CLI_CONFIG.exportDir,
@@ -10286,11 +10453,11 @@ function loadCliConfig() {
 }
 function saveCliConfig(config) {
   const dir = getCliConfigDir();
-  if (!fs6.existsSync(dir)) {
-    fs6.mkdirSync(dir, { recursive: true });
+  if (!fs8.existsSync(dir)) {
+    fs8.mkdirSync(dir, { recursive: true });
   }
   const configFile = getCliConfigFile();
-  fs6.writeFileSync(configFile, JSON.stringify(config, null, 2), "utf8");
+  fs8.writeFileSync(configFile, JSON.stringify(config, null, 2), "utf8");
 }
 function resetCliConfig() {
   saveCliConfig(DEFAULT_CLI_CONFIG);
@@ -10306,9 +10473,9 @@ function expandAndValidatePath(rawPath, options) {
   const expanded = expandEnvironmentPath(rawPath, process.cwd());
   const createIfMissing = options?.createIfMissing ?? true;
   try {
-    if (!fs6.existsSync(expanded)) {
+    if (!fs8.existsSync(expanded)) {
       if (createIfMissing) {
-        fs6.mkdirSync(expanded, { recursive: true });
+        fs8.mkdirSync(expanded, { recursive: true });
       } else {
         return {
           valid: false,
@@ -10317,7 +10484,7 @@ function expandAndValidatePath(rawPath, options) {
         };
       }
     }
-    const stat2 = fs6.statSync(expanded);
+    const stat2 = fs8.statSync(expanded);
     if (!stat2.isDirectory()) {
       return {
         valid: false,
@@ -10347,8 +10514,8 @@ function expandAndValidatePath(rawPath, options) {
 }
 
 // src/cli/browsers.ts
-import * as fs7 from "fs";
-import * as path7 from "path";
+import * as fs9 from "fs";
+import * as path9 from "path";
 import { execSync } from "child_process";
 import { chromium as chromium2, firefox as firefox2, webkit as webkit2 } from "playwright";
 function getBrowsersStatus(options) {
@@ -10359,21 +10526,21 @@ function getBrowsersStatus(options) {
   ];
   try {
     const p = chromium2.executablePath();
-    browsers[0].installed = fs7.existsSync(p);
+    browsers[0].installed = fs9.existsSync(p);
     browsers[0].executablePath = p;
   } catch {
     browsers[0].installed = false;
   }
   try {
     const p = firefox2.executablePath();
-    browsers[1].installed = fs7.existsSync(p);
+    browsers[1].installed = fs9.existsSync(p);
     browsers[1].executablePath = p;
   } catch {
     browsers[1].installed = false;
   }
   try {
     const p = webkit2.executablePath();
-    browsers[2].installed = fs7.existsSync(p);
+    browsers[2].installed = fs9.existsSync(p);
     browsers[2].executablePath = p;
   } catch {
     browsers[2].installed = false;
@@ -10397,12 +10564,12 @@ function areAllBrowsersInstalled() {
   return status.slice(0, 3).every((b) => b.installed);
 }
 function getMarkerPath() {
-  return path7.join(getCliConfigDir(), "browsers-installed.json");
+  return path9.join(getCliConfigDir(), "browsers-installed.json");
 }
 function ensureBrowsersInstalled(options) {
   const marker = getMarkerPath();
   const allInstalled = areAllBrowsersInstalled();
-  if (allInstalled && fs7.existsSync(marker)) {
+  if (allInstalled && fs9.existsSync(marker)) {
     return;
   }
   if (!options?.silent) {
@@ -10422,10 +10589,10 @@ function ensureBrowsersInstalled(options) {
       shell: execOptions.shell
     });
     const dir = getCliConfigDir();
-    if (!fs7.existsSync(dir)) {
-      fs7.mkdirSync(dir, { recursive: true });
+    if (!fs9.existsSync(dir)) {
+      fs9.mkdirSync(dir, { recursive: true });
     }
-    fs7.writeFileSync(
+    fs9.writeFileSync(
       marker,
       JSON.stringify({ installedAt: (/* @__PURE__ */ new Date()).toISOString() }, null, 2),
       "utf8"
@@ -10641,9 +10808,9 @@ async function runHaunt(targetUrl, options) {
       });
       const ext = fmt === "markdown" ? "md" : fmt;
       const fileName = `${report.id}.${ext}`;
-      const destPath = path8.join(exportDir, fileName);
-      fs8.writeFileSync(destPath, generated.content);
-      writtenFiles.push(path8.resolve(destPath));
+      const destPath = path10.join(exportDir, fileName);
+      fs10.writeFileSync(destPath, generated.content);
+      writtenFiles.push(path10.resolve(destPath));
     } catch (err) {
       console.error(`\u2717 Failed to generate ${fmt} report: ${err.message}`);
     }
@@ -10771,7 +10938,7 @@ ${glyphs.tick} Settings saved successfully to configuration store:
 }
 
 // src/cli/doctor.ts
-import * as fs9 from "fs";
+import * as fs11 from "fs";
 function runDoctor() {
   const glyphs = getAdaptiveGlyphs();
   const platform = getPlatformInfo();
@@ -10789,7 +10956,7 @@ HauntView Diagnostics \u2014 v${VERSION}
   );
   console.log(`  Node.js:      ${process.version} (>=22.12.0 LTS recommended)`);
   console.log(`  Config Dir:   ${getCliConfigDir()}`);
-  const hasConfig = fs9.existsSync(getCliConfigFile());
+  const hasConfig = fs11.existsSync(getCliConfigFile());
   console.log(`  Config File:  ${hasConfig ? "present" : "not initialized (run `haunt setup`)"}`);
   console.log("\nSystem Hardware & Concurrency:");
   const cap = evaluateSystemCapability();

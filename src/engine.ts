@@ -3,12 +3,15 @@
  * Coordinates browser pool, profile execution, and result collection
  */
 
+import * as fs from 'node:fs';
+import * as path from 'node:path';
 import { chromium, webkit, firefox, Browser, Page } from 'playwright';
 import { getChromiumLaunchOptions } from './core/browser-launch';
 import { ProfileManager } from './core/profile-manager';
 import { BrowserPool } from './core/browser-pool';
 import { FindingClassifier } from './core/finding-classifier';
 import { ScreenshotManager } from './core/screenshot-manager';
+import { computeDiff } from './core/visual-diff';
 import {
   TestExecutionOptions,
   TestReport,
@@ -57,6 +60,15 @@ const BROWSER_BASED_PROFILES = new Set([
   'form-resilience',
 ]);
 
+const VISUAL_DIFF_APPARITIONS = new Set([
+  'image-failure',
+  'font-failure',
+  'js-disabled',
+  'reduced-motion',
+  'offline',
+  'network-resilience',
+]);
+
 /** Profiles that manage their own BrowserContext and accept a Browser instance. */
 export interface BrowserExecutableProfile {
   execute(
@@ -72,6 +84,7 @@ export class HauntViewEngine {
   private browserPool: BrowserPool;
   private classifier: FindingClassifier;
   private screenshotManager: ScreenshotManager;
+  private screenshotDir: string = '.hauntview/screenshots';
   private browsers: Map<string, Browser> = new Map();
   private browserLaunchPromises: Map<string, Promise<Browser>> = new Map();
 
@@ -83,7 +96,7 @@ export class HauntViewEngine {
       idleTimeout: 30000,
     });
     this.classifier = new FindingClassifier();
-    this.screenshotManager = new ScreenshotManager('.hauntview/screenshots');
+    this.screenshotManager = new ScreenshotManager(this.screenshotDir);
   }
 
   /**
@@ -321,6 +334,10 @@ export class HauntViewEngine {
           profileResults.push(res);
         }
       }
+    }
+
+    if (options.computeVisualDiffs !== false) {
+      await this.attachVisualDiffs(profileResults);
     }
 
     const endTime = Date.now();
@@ -656,6 +673,46 @@ export class HauntViewEngine {
       return result;
     } finally {
       this.browserPool.releasePage(page);
+    }
+  }
+
+  /**
+   * Compute baseline-vs-apparition pixel diffs when both baseline and apparition PNG plates exist on disk.
+   */
+  private async attachVisualDiffs(profileResults: ProfileResult[]): Promise<void> {
+    const baselineResult = profileResults.find(
+      (r) =>
+        (r.profileId === 'desktop' || r.profileId === 'desktop-1080p') &&
+        r.screenshots.length > 0 &&
+        Boolean(r.screenshots[0]?.fileName)
+    );
+    const baselineFileName = baselineResult?.screenshots[0]?.fileName;
+    if (!baselineFileName) return;
+
+    const baseDir = path.resolve(this.screenshotDir);
+    const baselinePath = path.resolve(baseDir, baselineFileName);
+    if (!baselinePath.startsWith(`${baseDir}${path.sep}`) || !fs.existsSync(baselinePath)) {
+      return;
+    }
+
+    const diffsDir = path.join(baseDir, 'diffs');
+    for (const result of profileResults) {
+      if (!VISUAL_DIFF_APPARITIONS.has(result.profileId)) continue;
+      const appFileName = result.screenshots[0]?.fileName;
+      if (!appFileName) continue;
+
+      const apparitionPath = path.resolve(baseDir, appFileName);
+      if (!apparitionPath.startsWith(`${baseDir}${path.sep}`) || !fs.existsSync(apparitionPath)) {
+        continue;
+      }
+
+      try {
+        await fs.promises.mkdir(diffsDir, { recursive: true });
+        const outputPath = path.join(diffsDir, `${result.profileId}-vs-baseline-${Date.now()}.png`);
+        result.visualDiff = await computeDiff(baselinePath, apparitionPath, outputPath);
+      } catch (err) {
+        console.warn(`Could not compute visual diff for ${result.profileId}:`, err);
+      }
     }
   }
 
