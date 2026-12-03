@@ -40,7 +40,7 @@ irm https://hauntview.onrender.com/install | iex
 
 ```bash
 # Pin a specific release tag
-HAUNTVIEW_VERSION=v0.3.2 curl -fsSL https://hauntview.onrender.com/install.sh | sh
+HAUNTVIEW_VERSION=v0.3.5 curl -fsSL https://hauntview.onrender.com/install.sh | sh
 
 # Skip automatic Chromium download (useful in custom CI images)
 SKIP_PLAYWRIGHT_INSTALL=1 curl -fsSL https://hauntview.onrender.com/install.sh | sh
@@ -53,7 +53,7 @@ HAUNTVIEW_INSTALL_DIR="$HOME/.hauntview/cli" HAUNTVIEW_BIN_DIR="$HOME/.local/bin
 On Windows PowerShell:
 
 ```powershell
-$env:HAUNTVIEW_VERSION = "v0.3.2"; irm https://hauntview.onrender.com/install.ps1 | iex
+$env:HAUNTVIEW_VERSION = "v0.3.5"; irm https://hauntview.onrender.com/install.ps1 | iex
 ```
 
 ### AI Agent Skill Installation

@@ -318,7 +318,7 @@ pnpm install
 # 3. Start local development server (Victorian Parlour UI at http://localhost:3000)
 pnpm dev
 
-# 4. Run test suites (39 Jest suites, 211 tests)
+# 4. Run test suites (40 Jest suites, 218 tests)
 pnpm test
 
 # 5. Build standalone CLI bundle

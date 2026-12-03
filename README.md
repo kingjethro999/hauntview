@@ -77,7 +77,7 @@ pnpm mcp       # MCP server (stdio) for Kiro integration
 
 ## Kiro Power Installation
 
-HauntView is packaged as an installable **Kiro Power** under [`power/`](power/) following the Agent Plugins specification. It bundles all 29 testing profile tools, specialized skills (`haunt-a-website`, `exorcise-findings`, `setup`), and automatic conversational activation keywords.
+HauntView is packaged as an installable **Kiro Power** following the Agent Plugins 1.0.0 specification (`plugin.json`, `mcp.json`, and `skills/` at the repository root, mirrored under [`power/`](power/)). It connects automatically to the hosted Streamable HTTP MCP server (`https://hauntview.onrender.com/api/mcp`) and bundles all 29 testing profile tools, agent skills, and automatic conversational activation keywords.
 
 ### Option A: Install as a Custom Power (Recommended)
 
@@ -125,7 +125,7 @@ Then ask Kiro in chat:
 - **Phase 2** ✅ All 29 testing profiles implemented and verified with Jest unit tests.
 - **Phase 3** ✅ Official CLI (`haunt` / `hauntview`), interactive setup wizard, doctor diagnostic, and opt-in profile concurrency.
 - **Phase 4** ✅ Comprehensive documentation, auto-versioning pre-commit hook, and architecture references.
-- **Current Test Suite:** **39 Jest test suites, 211 tests — 100% passing.**
+- **Current Test Suite:** **40 Jest test suites, 218 tests — 100% passing.**
 
 ---
 
@@ -223,6 +223,7 @@ HauntView implements an automated workspace-wide versioning workflow:
 - **Synchronized Carriers:** Every version bump updates:
   - `VERSION`
   - `package.json`
+  - `plugin.json`
   - `power/plugin.json`
   - `src/version.ts`
   - Next.js Web UI footer (via `src/version.ts`)
@@ -353,6 +354,8 @@ curl -X POST http://localhost:3000/api/test \
 ```
 hauntview/
 ├── VERSION                     # Single source of truth for workspace version
+├── plugin.json                 # Agent Plugins 1.0.0 / Kiro Power manifest
+├── mcp.json                    # Streamable HTTP MCP config for Kiro Power
 ├── install.sh                  # POSIX shell CLI installer (macOS / Linux / WSL)
 ├── install.ps1                 # PowerShell CLI installer (Windows)
 ├── dist/                       # Compiled standalone CLI bundle (dist/cli.js)

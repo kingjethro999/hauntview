@@ -21,7 +21,7 @@ pnpm typecheck      # tsc --noEmit
 pnpm lint           # eslint
 pnpm format:check   # prettier
 pnpm check          # typecheck + lint + format:check
-pnpm test           # Jest unit tests (39 suites / 211 tests)
+pnpm test           # Jest unit tests (40 suites / 218 tests)
 pnpm test:e2e       # Playwright e2e
 pnpm presubmit      # full pre-submit gate
 pnpm version:check  # verify VERSION file matches all carriers
@@ -41,7 +41,8 @@ pnpm browsers:install  # install Chromium/Firefox/WebKit
 - `app/` — Next.js "Victorian Parlour" web UI + `/api/test`, `/install`, `/install.sh`, `/install.ps1` routes
 - `install.sh` / `install.ps1` — Official cross-platform CLI installers (pull from GitHub Releases)
 - `skills/hauntview/` — Installable AI Agent Skill (`npx skills add kingjethro999/hauntview`)
-- `power/` — Kiro Power packaging (plugin.json, skills)
+- `plugin.json` / `mcp.json` — Root Agent Plugins 1.0.0 / Kiro Power manifest (Streamable HTTP MCP)
+- `power/` — Mirrored Kiro Power packaging (plugin.json, mcp.json, skills)
 - `docs/` — ARCHITECTURE.md, CLI.md, CONCURRENCY.md, CONTRACTS.md, DEMO_SCRIPT.md, DEVPOST_STORY.md
 
 ## Invariants — do not break these
@@ -55,7 +56,7 @@ pnpm browsers:install  # install Chromium/Firefox/WebKit
 
 ## Versioning
 
-`VERSION` is the single source of truth. Husky pre-commit auto-bumps (patch rolls at 9 → minor, minor rolls at 99 → major). Carriers that must stay in sync: `package.json`, `power/plugin.json`, `src/version.ts`, and the web footer (reads `src/version.ts`). Always run `pnpm version:check` after version changes; the hook skips bumps during amend/rebase/merge.
+`VERSION` is the single source of truth. Husky pre-commit auto-bumps (patch rolls at 9 → minor, minor rolls at 99 → major). Carriers that must stay in sync: `package.json`, `plugin.json`, `power/plugin.json`, `src/version.ts`, and the web footer (reads `src/version.ts`). Always run `pnpm version:check` after version changes; the hook skips bumps during amend/rebase/merge.
 
 ## Testing conventions
 
