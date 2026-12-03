@@ -1,8 +1,10 @@
 # HauntView Testing Profiles - Implementation Design
 
+> **Status: As-built (v0.3.0).** This document originally specified 27 profiles with function-based executors and a `Critical/High/Medium/Low/Info` severity model. As shipped: **29 profile IDs** registered in `ProfileManager` and dispatched by `HauntViewEngine` to classes under `src/profiles/` (several IDs share classes; `browser-webkit` selects the WebKit engine), findings use the canonical `info/warning/serious` + `observed/measured/heuristic` contract (`src/types/contracts.ts`), and the evidence model is the typed `Evidence` union. The per-profile detection algorithms below remain accurate in intent; where code structure differs, the shipped shape is noted.
+
 ## Overview
 
-This design document specifies the implementation approach for HauntView's 27 testing profiles. Each profile uses Playwright browser automation to detect specific issues in web applications and report findings with evidence (screenshots, metrics, error messages). The design establishes:
+This design document specifies the implementation approach for HauntView's 29 testing profiles. Each profile uses Playwright browser automation to detect specific issues in web applications and report findings with evidence (screenshots, metrics, error messages). The design establishes:
 
 1. **Common infrastructure** shared by all profiles
 2. **Profile-specific algorithms** for detecting issues
@@ -49,97 +51,87 @@ This design document specifies the implementation approach for HauntView's 27 te
 
 ## Components and Interfaces
 
-### Core Components
+### Core Components (as built)
 
-1. **Test Orchestrator** - Manages full test execution, profile sequencing, progress reporting
-2. **Profile Executors** - Individual profile implementations (16 total)
-3. **Common Infrastructure** - Shared browser management, finding classification, reporting
-4. **Report Generator** - Produces HTML, Markdown, and JSON reports
-5. **Finding Classifier** - Assigns severity levels and categories
+1. **HauntViewEngine** (`src/engine.ts`) - Orchestrates all faces (web UI, CLI, MCP, REST); expands `full` to all registered rites, runs sequentially by default or via the bounded concurrency pool
+2. **ProfileManager** (`src/core/profile-manager.ts`) - Registers the 29 `ProfileConfig`s and returns optimal execution order
+3. **Profile classes** (`src/profiles/*.ts`) - One class per rite with `execute(page, url, context)` or `execute(browser, url, context, screenshotManager)` for browser-managed rites
+4. **Core services** (`src/core/`) - BrowserPool, ScreenshotManager, FindingClassifier, VisualDiff (pixelmatch), ReportStore, ConcurrencyResolver, SystemCapability, Platform
+5. **ReportFactory** (`src/reports/`) - Produces HTML, Markdown, Zip, and JSON reports
+6. **Finding contracts** (`src/types/contracts.ts` + `finding-utils.ts`) - Zod schemas, `CanonicalFinding`, `buildFinding`, evidence/severity enforcement
+7. **MCP tools** (`src/mcp/register-tools.ts`) - `list-test-profiles`, `run-test-profile`, `get-run-status`, `get-latest-report`, `compare-runs`, `export-report`
 
 ### External Interfaces
 
-- **Playwright Browser API** - Low-level browser automation and event handling
-- **Chrome DevTools Protocol (CDP)** - For advanced features like network throttling, offline mode
+- **Playwright Browser API** - Browser automation across chromium, firefox, webkit, and msedge (native Edge channel on Windows)
+- **Chrome DevTools Protocol (CDP)** - Network throttling, offline mode, request interception
 - **Performance APIs** - Navigation Timing, Resource Timing, Web Vitals
-- **Accessibility Library** - axe-core for automated accessibility checking
-- **Report Templates** - HTML/CSS for report generation
+- **Accessibility Library** - @axe-core/playwright for automated accessibility checking
+- **pixelmatch + pngjs** - Visual diff ("ectoplasm") generation
+- **better-sqlite3** - Headless run storage at `.hauntview/data/hauntview.db`
 
 ## Data Models
 
-### Core Data Structures
+### Core Data Structures (as built)
+
+The shipped canonical model lives in `src/types/contracts.ts` (Zod source of truth). The `Finding`/`ProfileResult`/`TestReport` shapes below were the pre-implementation sketch; the engine actually emits:
 
 ```typescript
-// Finding - represents a single issue discovered during testing
-interface Finding {
-  id: string; // Unique identifier
-  profileName: string; // Which profile found this
-  severity: 'Critical' | 'High' | 'Medium' | 'Low' | 'Info';
-  category: string; // e.g., 'Responsive Design', 'Accessibility'
-  description: string; // Clear explanation of the issue
-  location: string | ElementLocation; // Where the issue is (URL, selector, etc.)
-  recommendation: string; // How to fix it
-  evidence: Evidence; // Screenshot, error message, metrics
-  timestamp: Date;
+// CanonicalFinding - every finding MUST carry >= 1 evidence item
+interface CanonicalFinding {
+  id: string;                    // sha256(ruleId + rite + locator).slice(0,16)
+  ruleId: string;
+  rite: AtomicRiteId;            // e.g. 'image-failure', 'a11y-visual'
+  severity: 'info' | 'warning' | 'serious';
+  confidence: 'observed' | 'measured' | 'heuristic'; // heuristic <= warning
+  title: string;                 // plain text, <= 90 chars
+  summary: string;               // 1-2 sentences
+  where?: { selector?: string; url?: string; bbox?: Rect };
+  evidence: [Evidence, ...Evidence[]];  // non-empty tuple
+  investigate: string[];
 }
 
-interface ElementLocation {
-  selector?: string; // CSS selector for element
-  xpath?: string; // XPath to element
-  visuals?: { top: number; left: number; width: number; height: number };
-  screenshot?: string; // Base64 or file path to image
+type Evidence =
+  | { kind: 'screenshot'; captureId: string }
+  | { kind: 'request'; url: string; method: string; status?: number; failure?: string }
+  | { kind: 'console'; level: string; text: UntrustedText }
+  | { kind: 'dom'; selector: string; snippet: UntrustedText }
+  | { kind: 'header'; name: string; value?: UntrustedText; expected?: string }
+  | { kind: 'metric'; name: string; value: number; unit: string; threshold?: number }
+  | { kind: 'axe'; ruleId: string; impact: string; nodes: number; helpUrl: string };
+
+// Page-derived text is always wrapped: sanitizeUntrusted() strips control
+// chars and truncates to 300 chars (prompt-injection guard).
+interface UntrustedText { untrusted: true; text: string }
+
+// Capture - one "photograph" of the page under a rite's conditions
+interface Capture {
+  id: string; label: string;
+  viewport: { width: number; height: number };
+  conditions: string[];
+  navigation: { finalUrl: string; httpStatus?: number; ok: boolean; timingMs: number };
+  screenshot?: { path: string; width: number; height: number; sha256: string };
+  diff?: { baselineCaptureId: string; changedRatio: number;
+           ectoplasmPath: string; maskedRegions: Rect[]; changeRegions: Rect[] };
 }
 
-interface Evidence {
-  screenshots?: string[]; // File paths or base64
-  errorMessages?: string[];
-  metrics?: Record<string, number | string>;
-  htmlContent?: string; // Relevant DOM snippet
-  logs?: string[];
-}
-
-// Profile Result - collected findings and metadata from one profile
-interface ProfileResult {
-  profileName: string;
-  status: 'passed' | 'failed' | 'error';
-  executionTime: number; // milliseconds
-  findings: Finding[];
-  metrics: Record<string, unknown>;
-  metadata: {
-    targetUrl: string;
-    executedAt: Date;
-    profileVersion: string;
-  };
-}
-
-// Test Report - complete results from all executed profiles
-interface TestReport {
-  reportId: string;
-  targetUrl: string;
-  executedAt: Date;
-  totalExecutionTime: number;
-  profileResults: ProfileResult[];
-  aggregatedFindings: Finding[];
-  summaryMetrics: SummaryMetrics;
-}
-
-interface SummaryMetrics {
-  totalFindings: number;
-  byCategory: Record<string, number>;
-  bySeverity: {
-    Critical: number;
-    High: number;
-    Medium: number;
-    Low: number;
-    Info: number;
-  };
-  profilesExecuted: number;
-  profilesSuccessful: number;
-  profilesFailed: number;
+// RiteResult -> aggregated into HauntRun (see hauntview-core spec design.md)
+interface RiteResult {
+  rite: AtomicRiteId;
+  status: 'ok' | 'findings' | 'skipped' | 'error';
+  skippedReason?: string;
+  captures: Capture[];
+  findings: CanonicalFinding[];
+  durationMs: number;
+  error?: { code: string; message: string };
 }
 ```
 
+Legacy `Finding`/`ProfileResult` types remain in `src/types/profiles.ts` and `src/types/results.ts` for backward compatibility with profile implementations; new code should use the canonical contracts above. The pre-implementation `ElementLocation`/`Evidence`/`TestReport`/`SummaryMetrics` sketches were superseded by `HauntRun`/`RiteResult`/`Capture`/`CanonicalFinding` (see `hauntview-core` design.md).
+
 ## Common Infrastructure
+
+> **As-built note:** the function-based sketches below (`createProfileContext`, `executeProfileX`, standalone utility modules) were refactored during implementation into class-based profiles under `src/profiles/` that receive a Playwright `Page` (or `Browser` for browser-managed rites) plus a `ProfileContext` from `src/types/profiles.ts`, and a shared `ScreenshotManager` (`src/core/screenshot-manager.ts`). Detection algorithms and evidence requirements are unchanged in intent; severity values map onto `info/warning/serious` and every emitted finding must satisfy the `CanonicalFinding` contract.
 
 ### Browser Context Setup
 

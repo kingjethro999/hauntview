@@ -6,7 +6,14 @@ inclusion: always
 
 This steering document codifies the visual language, motion rules, and accessibility
 floor for the HauntView UI (the Costume). Kiro **must** follow these rules when
-generating or editing any file under `app/`, `packages/web/`, or `app/components/`.
+generating or editing any file under `app/` or `app/components/`.
+
+> **As-built note (v0.3.0):** the shipped token names differ from the original
+> `--color-*` palette below. Canonical tokens live in `app/components/design-tokens.css`
+> (`--midnight-veil`, `--ghost-mist`, `--haunted-purple`, `--pumpkin-fire`,
+> `--ember-glow`, `--bone-white`, `--spirit-smoke`, `--grave-dust`, `--tombstone-gray`,
+> `--severity-whisper/chill/scream/critical`, …) and are remapped by `app/nocturne.css`.
+> Read those files for current values; the table below is kept for role intent.
 
 ## Design Tokens — CSS Custom Properties Only
 
@@ -38,11 +45,11 @@ transition: opacity 200ms ease;
 
 ### Severity Tokens
 
-| Severity  | Token                      | Plain label      |
-| --------- | -------------------------- | ---------------- |
-| `info`    | `--color-severity-info`    | Info / Whisper   |
-| `warning` | `--color-severity-warning` | Warning / Chill  |
-| `serious` | `--color-severity-serious` | Serious / Scream |
+| Severity  | Token (as-built)     | Plain label      |
+| --------- | -------------------- | ---------------- |
+| `info`    | `--severity-whisper` | Info / Whisper   |
+| `warning` | `--severity-chill`   | Warning / Chill  |
+| `serious` | `--severity-scream`  | Serious / Scream |
 
 Severity must never be conveyed by color alone — always pair with an icon shape
 and a text label (`Info`, `Warning`, `Serious`).
@@ -71,8 +78,9 @@ and a text label (`Info`, `Warning`, `Serious`).
 ```
 
 - **No animation above 3 Hz.** No rapid flashing or strobing effects.
-- All ghost, fog, moth, bat, and House animations respect the `Atmosphere` setting
-  (Off / Subtle / Full) stored in localStorage under `hauntview.atmosphere`.
+- All ghost, fog, moth, bat, and House animations respect the OS-level
+  `prefers-reduced-motion` preference (there is no persisted user atmosphere
+  toggle in the shipped UI — `AtmosphereLayer` follows the media query).
 - Every animated element has a static CSS fallback visible when motion is off.
 - Duration tokens: `--motion-duration-instant` (0ms), `--motion-duration-subtle`
   (150ms), `--motion-duration-normal` (300ms), `--motion-duration-slow` (600ms).
@@ -94,8 +102,8 @@ on every route. Specific requirements:
    Arrow keys on lists. The Veil slider is operable with Arrow keys.
 5. `forced-colors` mode: all components must be distinguishable. Use
    `@media (forced-colors: active)` overrides where needed.
-6. No autoplaying audio. The ambient audio system starts only on explicit user
-   interaction and respects the Atmosphere setting.
+6. No autoplaying audio. The ambient audio system (`AmbientAudio`) starts only on
+   explicit user interaction and is silent under reduced motion.
 
 ## Component Patterns
 
@@ -130,7 +138,7 @@ on every route. Specific requirements:
 - SVG-based. One Wisp per page. Does not overlay interactive content.
 - Atmosphere Off: static SVG, no animation.
 
-## Lore / Copy Rules (summary — full rules in AGENTS.md §3.3)
+## Lore / Copy Rules (also summarized in AGENTS.md — "Design system & lore rules")
 
 - Functional text (buttons, errors, labels): plain English, sentence case, no lore.
 - Atmospheric text (headings, empty states): one lore term + plain subtitle.

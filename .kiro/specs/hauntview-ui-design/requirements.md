@@ -1,5 +1,7 @@
 # Requirements Document
 
+> **AS-BUILT STATUS (v0.3.0): Implemented with divergences.** The UI shipped as the "Victorian Parlour" / séance theme, but the token names and several hex values differ from this document — the canonical palette lives in `app/components/design-tokens.css` (`--midnight-veil` #0a0711, `--pumpkin-fire` #ff791f, `--bone-white` #fff1dc, `--haunted-purple` #2d1a4a, etc.) and a second theme layer exists in `app/nocturne.css` ("Nocturne v3": bone/silver on near-black, ember reserved for live elements). Severity is expressed through lore tokens `--severity-whisper` / `--severity-chill` / `--severity-scream` / `--severity-critical`, not the `info/warning/serious` hexes below. Components live under `app/components/{features,ui,layout}/`; routes are `/`, `/crypt`, `/docs`, `/results`, `/results/[id]` (there is no `/runs/:id` or run-compare route). Treat the hex values and component names below as design intent; `design-tokens.css` and `app/components/` are the source of truth.
+
 ## Introduction
 
 HauntView is a dark, professional web testing platform with a Halloween theme. This requirements document specifies the UI design system that ensures visual consistency, accessibility compliance, and a cohesive user experience across all components and pages. The design system is built on layered foundations: design tokens, color semantics, typography scales, spacing systems, and reusable components with consistent interaction patterns.

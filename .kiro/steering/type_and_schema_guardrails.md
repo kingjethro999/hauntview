@@ -4,125 +4,114 @@ inclusion: always
 
 # Type & Schema Guardrails — HauntView
 
-These rules govern TypeScript strictness, Zod schema usage, and JSON output contracts.
+These rules govern TypeScript strictness, Zod schema usage, and API output contracts.
 Kiro **must** apply these rules to every file it generates or modifies.
 
-## TypeScript Compiler Flags (non-negotiable)
+> **As-built note (v0.3.0):** contracts live in `src/types/contracts.ts` (a single
+> module, not a `contracts/` directory). Only `strict` is enabled in `tsconfig.json`;
+> the additional strictness flags below are recommended conventions, not enforced
+> compiler settings. There is no `@haunt/*` path alias — use `@/*` or relative
+> imports. `docs/CONTRACTS.md` is generated from `src/types/contracts.ts`.
 
-The following flags are active in `tsconfig.json` and must remain enabled:
+## TypeScript Compiler Flags
+
+Active in `tsconfig.json`:
 
 ```json
-{
-  "strict": true,
-  "noUncheckedIndexedAccess": true,
-  "exactOptionalPropertyTypes": true,
-  "noImplicitReturns": true,
-  "noFallthroughCasesInSwitch": true
-}
+{ "strict": true }
 ```
 
-- **`noUncheckedIndexedAccess`** — array and object index access returns
-  `T | undefined`. Always narrow before using: `arr[0] ?? defaultValue`.
-- **`exactOptionalPropertyTypes`** — do not assign `undefined` to optional
-  properties; omit the property instead.
-- Never use `any`. Use `unknown` + type guards or Zod `.parse()`.
-- Never use non-null assertion (`!`) unless a comment proves it is safe.
+Recommended conventions (not currently enforced by the compiler — apply them anyway):
+
+- Treat indexed access as possibly `undefined`: narrow before use
+  (`arr[0] ?? defaultValue`).
+- Do not assign `undefined` to optional properties; omit the property instead.
+- Always narrow `unknown`; prefer Zod `.parse()` / `.safeParse()` over casts.
+- Avoid `any`. Avoid non-null assertion (`!`) unless a comment proves it safe.
 
 ## Zod — Single Source of Truth
 
-All shared data shapes are Zod schemas in `src/core/contracts/` (or
-`packages/core/src/contracts/`). TypeScript types are derived:
+All shared contract shapes are Zod schemas in `src/types/contracts.ts`.
+TypeScript types are derived:
 
 ```ts
-// Good
-export const HauntRunSchema = z.object({ ... });
-export type HauntRun = z.infer<typeof HauntRunSchema>;
+// Good — matches shipped code
+export const SeveritySchema = z.enum(['info', 'warning', 'serious']);
+export type Severity = z.infer<typeof SeveritySchema>;
 
-// Bad — duplicate manual interface
-export interface HauntRun { ... } // ← never do this for contract types
+// Bad — duplicate manual interface for a contract type
+export interface Severity { ... } // ← never do this for contract types
 ```
 
-Zod schemas are also exported as JSON Schema via `zodToJsonSchema` for the
-`docs/CONTRACTS.md` file. **After any contract change, regenerate CONTRACTS.md.**
+`docs/CONTRACTS.md` documents these contracts — keep it in sync when
+`src/types/contracts.ts` changes.
 
 ## Evidence Contract
 
-`Finding.evidence` must never be empty. Kiro must generate code that enforces this:
-
-```ts
-// Core runtime guard (already in src/core/findings.ts or equivalent)
-if (finding.evidence.length === 0) {
-  throw new Error(`Finding ${finding.id} has no evidence — refused`);
-}
-```
+`Finding.evidence` must never be empty. The canonical `CanonicalFinding` /
+evidence union lives in `src/types/contracts.ts`, and property tests in
+`src/types/__tests__/invariants.test.ts` enforce the invariant (fast-check,
+`numRuns: 100`). Never emit a finding without verified evidence.
 
 ## UntrustedText Shape
 
 ```ts
 interface UntrustedText {
   untrusted: true;
-  text: string; // truncated to 300 chars, control chars stripped
+  text: string; // sanitized: control chars stripped, capped at 300 chars
 }
 ```
 
-When generating code that handles page-originated strings:
+Shipped helper: `sanitizeUntrusted(raw)` in `src/types/contracts.ts` strips
+control characters (`[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]` — tab/LF/CR preserved)
+and truncates to 300 chars. Use it for any
+page-originated string (console messages, DOM snippets, headers, alt text)
+before it reaches the UI, MCP responses, or reports.
 
-1. Strip control characters: `str.replace(/[\x00-\x1F\x7F]/g, '')`
-2. Truncate: `str.slice(0, 300)`
-3. Wrap: `{ untrusted: true, text: cleaned }`
-
-Never interpolate an `UntrustedText` value directly into HTML, SQL, or shell commands.
+Never interpolate an `UntrustedText` value directly into HTML, SQL, or shell
+commands.
 
 ## Severity & Confidence Policy
 
-| Situation                                              | Severity                              | Confidence |
-| ------------------------------------------------------ | ------------------------------------- | ---------- |
-| Document fails to load / returns 5xx                   | `serious`                             | `observed` |
-| Uncaught page error during load                        | `warning`                             | `observed` |
-| Text drops >80% under condition (baseline had content) | `serious`                             | `measured` |
-| Horizontal overflow at a viewport                      | `warning`                             | `measured` |
-| axe critical/serious impact                            | `serious`                             | `measured` |
-| axe moderate impact                                    | `warning`                             | `measured` |
-| axe minor impact                                       | `info`                                | `measured` |
-| Same-origin link returns 404/410                       | `warning`                             | `observed` |
-| Link returns 401/403/429                               | `info`                                | `observed` |
-| Missing recommended security header                    | `info` or `warning` — never `serious` | `observed` |
-| LCP/CLS beyond "poor" threshold                        | `warning`                             | `measured` |
-| No offline fallback, no service worker                 | `info`                                | `observed` |
+Canonical enums (`src/types/contracts.ts`):
 
-Rule: **`heuristic` confidence may NOT produce `serious` severity.**
+- `Severity`: `'info' | 'warning' | 'serious'`
+- `Confidence`: `'observed' | 'measured' | 'heuristic'`
+
+Policy rules:
+
+- `heuristic` confidence may NOT produce `serious` severity.
+- Missing recommended security headers cap at `warning`.
+- Classification guidance (document load failures → `serious`/`observed`,
+  overflow → `warning`/`measured`, axe impact mapping, etc.) follows the
+  per-finding rules in `src/core/finding-classifier.ts` and the profile
+  implementations in `src/profiles/`.
 
 ## API Response Shapes
 
-All API endpoints and MCP tool responses **must** use a discriminated union:
+REST routes under `app/api/` return `NextResponse.json(...)` with a `success`
+flag and payload (e.g. `POST /api/test` → `{ success, report, ... }`). MCP tool
+responses are structured content via `src/mcp/register-tools.ts`.
 
-```ts
-type ApiResponse<T> =
-  { ok: true; data: T } | { ok: false; error: { code: string; message: string; hint: string } };
-```
+Regardless of shape: errors must never expose internal stack traces, and error
+payloads should carry an actionable message.
 
-Errors must never expose internal stack traces. Use `hint` for actionable guidance.
+## Property-Based Testing
 
-## Property-Based Testing Requirement
+Invariants enforced by spec **should** have fast-check property tests. The
+shipped suite is `src/types/__tests__/invariants.test.ts` (`numRuns: 100`)
+covering: evidence is never empty (`buildFinding` throws), heuristic
+confidence never pairs with `serious` (`assertValidSeverityConfidence`),
+`UntrustedText` truncation/sanitization, pixel-diff `changedRatio` never
+producing a finding alone, and `assertFindingHasEvidence` guarding legacy
+findings. URL safety has its own suite at `src/lib/server/__tests__/url-safety.test.ts`;
+version-carrier sync is covered by `src/__tests__/versioning.test.ts` and
+`pnpm version:check`. When adding an invariant, add a property test alongside it.
 
-Every invariant named in a spec **must** have a corresponding property-based test using
-`fast-check`. Properties run with 100+ iterations. Test names must include the
-spec acceptance criterion ID, e.g.:
+## Import Conventions
 
-```ts
-// engine-core 4.5 — evidence is never empty
-it.prop([fc.record({ ... })])('finding always has evidence', (finding) => {
-  expect(finding.evidence.length).toBeGreaterThan(0);
-});
-```
-
-## Import Order (enforced by ESLint)
-
-```
-1. Node builtins
-2. External packages
-3. Internal aliases (@haunt/*)
-4. Relative imports (deepest last)
-```
-
-Barrel files (`index.ts`) may only re-export, never contain logic.
+- Path alias available: `@/*` → repo root (`tsconfig.json` paths).
+- No `@haunt/*` alias exists.
+- Keep engine code (`src/`) free of DOM/browser imports; keep browser-only code
+  in `src/lib/client/` and `app/` client components.
+- Barrel files (`index.ts`) may only re-export, never contain logic.

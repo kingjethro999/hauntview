@@ -1,5 +1,7 @@
 # Implementation Plan — S15: Submission Kit
 
+> **AS-BUILT STATUS (v0.3.0): Repo artifacts complete; external submission steps open.** Tasks 1–6 shipped (`scripts/presubmit.mjs`, `docs/DEMO_SCRIPT.md`, `docs/DEVPOST_STORY.md`, `docs/KIRO_USAGE.md`, README audit). Tasks 7–10 are manual submission actions (video, build log, social posts, Devpost) and remain unchecked by design.
+
 ## Tasks
 
 - [x] 1. Create `scripts/presubmit.mjs` compliance audit script

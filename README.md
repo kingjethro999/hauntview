@@ -237,9 +237,9 @@ HauntView provides full, first-class support for both Windows and Unix operating
 
 ### Performance (1)
 
-| ID            | What it checks                                     |
-| :------------ | :------------------------------------------------- |
-| `performance` | FCP, LCP, CLS, load times, resource waterfall       |
+| ID            | What it checks                                |
+| :------------ | :-------------------------------------------- |
+| `performance` | FCP, LCP, CLS, load times, resource waterfall |
 
 ### Accessibility (4)
 

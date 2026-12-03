@@ -1,8 +1,10 @@
 # Requirements Document
 
+> **Status: Implemented (v0.3.0).** This spec was written before implementation. As-built deltas are noted inline and summarized in [As-Built Status](#as-built-status-v030) at the end of this document. The shipped system covers **29 testing profiles** (not 16) and exposes four faces: the Next.js web UI, the `haunt` CLI, the MCP server, and the REST API.
+
 ## Introduction
 
-HauntView is a local testing engine for web applications that integrates with Kiro via MCP (Model Context Protocol). It provides a polished interface for selecting and executing 16 testing profiles, performs genuine checks using Playwright browser automation, and enables Kiro to run tests and interpret results programmatically. Users can test websites at specified URLs, receive detailed findings, compare screenshots, and download comprehensive reports—all without leaving their local environment.
+HauntView is a local-first website resilience testing engine. It "photographs" a target site under 29 testing profiles — device viewports, performance, accessibility, internationalization, browser-engine compatibility, and failure-mode rites (images blocked, fonts failing, JS disabled, offline, broken links, security headers, and more) — and reports only findings it can prove with captured evidence. It ships with four faces: a polished Next.js web dashboard, a standalone `haunt` CLI, an MCP server for Kiro (stdio and HTTP), and a REST API. All testing occurs locally via Playwright browser automation; no website content leaves the user's machine.
 
 ## Glossary
 
@@ -14,7 +16,7 @@ HauntView is a local testing engine for web applications that integrates with Ki
 - **Report**: A downloadable document summarizing test results with screenshots, metrics, and recommendations
 - **Target URL**: The web application URL that HauntView will test (e.g., localhost:3000)
 - **Screenshot Comparison**: A visual diff between baseline and test-run screenshots to detect layout or rendering changes
-- **Test Suite**: The complete set of all 16 testing profiles executed together
+- **Test Suite**: The complete set of all 29 testing profiles executed together
 - **Finding**: A specific issue or observation discovered during test execution
 - **Console Error**: A JavaScript error logged to the browser console or a failed network request
 
@@ -26,9 +28,9 @@ HauntView is a local testing engine for web applications that integrates with Ki
 
 #### Acceptance Criteria
 
-1. THE HauntView Interface SHALL display all 16 testing profiles as selectable options
+1. THE HauntView Interface SHALL display all 29 testing profiles as selectable options
 2. WHERE the user selects individual profiles, THE HauntView Interface SHALL allow selection of any combination of profiles
-3. WHERE the user selects "Full Test", THE HauntView Engine SHALL execute all 16 testing profiles in sequence
+3. WHERE the user selects "Full Test", THE HauntView Engine SHALL execute all 29 testing profiles
 4. WHEN a user initiates a test run, THE HauntView Engine SHALL display progress indicating which profile is currently executing
 5. THE HauntView Engine SHALL support canceling an in-progress test run
 6. WHEN test execution completes, THE HauntView Interface SHALL display test results for all executed profiles
@@ -360,7 +362,7 @@ HauntView is a local testing engine for web applications that integrates with Ki
 
 #### Acceptance Criteria
 
-1. THE HauntView Interface SHALL display all 16 testing profiles in a visually organized manner
+1. THE HauntView Interface SHALL display all 29 testing profiles in a visually organized manner
 2. THE HauntView Interface SHALL indicate which profiles are currently selected
 3. THE HauntView Interface SHALL display a clear button to run the selected profiles
 4. THE HauntView Interface SHALL provide visual feedback during test execution
@@ -403,9 +405,9 @@ HauntView is a local testing engine for web applications that integrates with Ki
 
 ## Assumptions and Constraints
 
-1. **Browser Compatibility**: HauntView will test websites as they appear in Chromium-based browsers (via Playwright). Testing in other browsers (Firefox, Safari) is not in scope.
+1. **Browser Compatibility**: HauntView tests websites across Chromium, Firefox, WebKit, and (on Windows) native Microsoft Edge via Playwright. Browser-engine coverage is delivered by dedicated `browser-*` profiles; the HauntView UI itself is a Next.js web app tested in modern browsers.
 
-2. **Execution Time**: Test suite execution is expected to take 2-10 minutes depending on website size and network conditions.
+2. **Execution Time**: A full 29-profile run takes roughly 70–80s sequentially and ~25–30s with opt-in concurrency on capable hardware (see `docs/CONCURRENCY.md`).
 
 3. **Resource Requirements**: Tests run locally on the user's machine and require sufficient disk space for screenshots and reports.
 
@@ -413,6 +415,34 @@ HauntView is a local testing engine for web applications that integrates with Ki
 
 5. **Third-Party Dependencies**: HauntView relies on Playwright for browser automation and assumes it is properly installed and configured.
 
-6. **Report Format**: Initial reports will be in HTML format; PDF support may be added in future releases.
+6. **Report Format**: Reports are exported as HTML, Markdown, JSON, or Zip bundles via `src/reports/` (ReportFactory). PDF is not supported.
 
-7. **Baseline Comparisons**: Screenshot comparisons require baseline images to be captured and stored locally for diff analysis.
+7. **Baseline Comparisons**: Visual diffs are computed with pixelmatch (`src/core/visual-diff.ts`) against baseline captures stored under `.hauntview/screenshots/`.
+
+8. **Dual Storage Model**: The web UI persists run history in browser localStorage (Zustand persist, `app/lib/crypt-store.ts`) for per-device privacy; CLI, MCP, and REST executions persist structured runs to SQLite at `.hauntview/data/hauntview.db` (`src/lib/server/database.ts`).
+
+9. **Concurrency**: Profile execution is sequential by default; opt-in bounded concurrency is available via `--concurrency` / `concurrency` options and is hardware-capped and disabled on the hosted Render deployment.
+
+10. **URL Safety**: All user-supplied target URLs pass through SSRF validation (`src/lib/server/url-safety.ts`) before any request is made.
+
+---
+
+## As-Built Status (v0.3.0)
+
+The implementation is complete and exceeds this spec in several areas. Key deltas between plan and shipped code:
+
+| Area | Planned | Shipped |
+| ---- | ------- | ------- |
+| Profiles | 16 | **29** (8 device viewports incl. canonical mobile/tablet/desktop, performance, 4 accessibility rites, 3 i18n locales, 4 browser-engine rites, 9 resilience rites) |
+| Entry points | Web UI + MCP only | Web UI, `haunt` CLI (`setup`, `doctor`, `self-update`, flags/categories/tags), MCP (stdio + `/api/mcp` HTTP), REST API |
+| API surface | `/api/test/run`, `/status`, `/results`, `/cancel`, `/reports`, `/screenshots` | `POST /api/test` (synchronous), `GET /api/results`, `GET /api/results/[id]`, `GET /api/screenshots/[filename]`, `/api/mcp` |
+| MCP tools | `hauntview_run_profile`, `hauntview_run_full_suite`, `hauntview_get_results`, `hauntview_get_status` + 2 resources | `list-test-profiles`, `run-test-profile`, `get-run-status`, `get-latest-report`, `compare-runs`, `export-report` (6 tools; no MCP resources shipped) |
+| Finding model | severity `critical/high/medium/low/info` | severity `info/warning/serious` + confidence `observed/measured/heuristic`; `heuristic` can never exceed `warning` |
+| Evidence | `screenshot/console/metadata/code` | `screenshot/request/console/dom/header/metric/axe` — every finding must carry ≥1 evidence item |
+| Storage | `hauntview-results/` JSON files | `.hauntview/screenshots/` PNGs + `.hauntview/data/hauntview.db` SQLite (headless) + browser localStorage (web UI) |
+| Execution | Sequential only | Sequential default; opt-in concurrency with hardware heuristic (`min(cores/2, RAM/2, 8)`, forced sequential <4 GB RAM / <2 cores, disabled when hosted) |
+| Source layout | `src/lib`, `src/testing`, `src/services`, `src/app` | `src/core`, `src/profiles`, `src/reports`, `src/cli`, `src/mcp`, `src/types`, `src/lib/{client,server}`, `app/` |
+| Cancel/progress API | Dedicated endpoints | Engine supports `onProgress` callback; no standalone status/cancel HTTP routes — the web run is a single synchronous `POST /api/test` |
+| Property tests | 20 named properties | fast-check suites validate the shipped invariants (evidence contract, severity/confidence policy, finding structure) in `src/types/__tests__/invariants.test.ts` and profile tests |
+
+**Verification:** 39 Jest suites / 211 unit tests passing; Playwright e2e suite in `tests/e2e`; `pnpm presubmit` runs the full gate.

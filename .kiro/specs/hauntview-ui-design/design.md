@@ -1,5 +1,11 @@
 # HauntView UI Design System
 
+> **AS-BUILT STATUS (v0.3.0): Implemented with divergences.** This document describes the original "Victorian Parlour" design intent. What shipped:
+>
+> - **Tokens**: `app/components/design-tokens.css` is the token source of truth, using séance-vocabulary names (`--midnight-veil`, `--ghost-mist`, `--pumpkin-fire`, `--ember-glow`, `--bone-white`, `--severity-whisper/chill/scream/critical`) rather than the hex palette below. `app/nocturne.css` ("Nocturne v3") is a second, newer theme layer that remaps legacy names; `app/haunting.css` holds atmosphere effects; `app/globals.css` holds shared/base styles including the `prefers-reduced-motion` reset.
+> - **Components**: `app/components/ui/` (Alert, Badge, Button, Card, CodeBlock, EmptyState, Input, Modal, ProgressBar, Spinner), `app/components/features/` (CandleIndicator, WispGhost, TheVeil, HauntedHouse, ExorcismPromptModal, FindingsTable, ReportActions, AmbientAudio, HauntingEffects, AtmosphereLayer, SpiritBoardBackdrop, ProgressTracker, ExecutiveSummary, ProfileResultsList, SeanceTable, TombstoneCard, WaxSeal, CameoFrame, GhostLoader, HalloweenStage, FloatingDraggableGhost, HauntingWisp, HauntingDecorations, rites.ts), `app/components/layout/` (Container, Navbar, Footer).
+> - **Deltas**: no `SeverityChip` component (severity styling is CSS classes `.severity-whisper/chill/scream`); `PlanchetteProgress` shipped as `ProgressTracker`; `AtmosphereLayer` implements a cursor lantern + fog layer driven by OS reduced-motion preference — there is no persisted Off/Subtle/Full `AtmosphereToggle`; no run-comparison route (`/crypt/:id/compare` does not exist); routes are `/`, `/crypt`, `/docs`, `/results`, `/results/[id]`.
+
 ## Overview
 
 HauntView is a dark, atmospheric testing platform with a scary Halloween theme. The design system conveys professionalism while maintaining a creepy, Gothic aesthetic. Deep purples, blacks, and dark oranges with subtle supernatural motifs create a haunted digital space. All colors meet WCAG AA contrast standards.

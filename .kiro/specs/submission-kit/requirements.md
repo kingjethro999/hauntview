@@ -1,5 +1,7 @@
 # Requirements Document — S15: Submission Kit
 
+> **AS-BUILT STATUS (v0.3.0): Artifacts shipped; submission pending.** All repo-side deliverables exist: `scripts/presubmit.mjs` (wired as `pnpm presubmit`), `docs/DEMO_SCRIPT.md`, `docs/DEVPOST_STORY.md`, and `docs/KIRO_USAGE.md`. Note both story docs live under `docs/` (not repo root as implied below). The remaining requirements are human actions outside the repo — recording/uploading the demo video, publishing the build log, social posts, and the Devpost submission itself — and are still open.
+
 ## Introduction
 
 The submission kit is HauntView's final packaging step before the Kiroween 2026

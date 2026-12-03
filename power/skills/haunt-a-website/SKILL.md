@@ -18,14 +18,14 @@ accurately, without embellishment.
 
 ## Tools
 
-| Tool                                     | Purpose                                                 |
-| ---------------------------------------- | ------------------------------------------------------- |
+| Tool                                     | Purpose                                                                          |
+| ---------------------------------------- | -------------------------------------------------------------------------------- |
 | `list-test-profiles`                     | Discover the 29 available rites (16 canonical + 13 device/browser/i18n variants) |
-| `run-test-profile`                       | Execute one rite against a URL; returns a runId         |
-| `get-run-status`                         | Poll a long-running execution                           |
-| `get-run-findings` / `get-latest-report` | Read findings with evidence                             |
-| `compare-runs`                           | Diff two runs (e.g. before/after a fix)                 |
-| `export-report`                          | Export html / markdown / json                           |
+| `run-test-profile`                       | Execute one rite against a URL; returns a runId                                  |
+| `get-run-status`                         | Poll a long-running execution                                                    |
+| `get-run-findings` / `get-latest-report` | Read findings with evidence                                                      |
+| `compare-runs`                           | Diff two runs (e.g. before/after a fix)                                          |
+| `export-report`                          | Export html / markdown / json                                                    |
 
 ## Steps
 

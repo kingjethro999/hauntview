@@ -1,5 +1,7 @@
 # Design Document — S15: Submission Kit
 
+> **AS-BUILT STATUS (v0.3.0): Implemented.** `scripts/presubmit.mjs` shipped and is exposed as `pnpm presubmit`; `docs/DEMO_SCRIPT.md`, `docs/DEVPOST_STORY.md`, and `docs/KIRO_USAGE.md` all exist under `docs/`. The video, build log, social posts, and Devpost submission remain manual steps tracked in `tasks.md` (items 7–10).
+
 ## Overview
 
 The submission kit is not a software feature — it is the packaging and compliance

@@ -1,17 +1,18 @@
 # Requirements Document
 
+> **Status: Implemented (v0.3.0).** Written before implementation; as-built deltas are summarized in [As-Built Status](#as-built-status-v030) at the end. The shipped system covers **29 profiles** (not 27): the profiles specified here plus `browser-webkit` and five additional device-viewport variants (`mobile-iphone15`, `mobile-android`, `tablet-ipad`, `desktop-1080p`, and the canonical `mobile`/`tablet`/`desktop` rites).
+
 ## HauntView Testing Profiles Overview
 
-HauntView provides 27 distinct automated testing profiles that verify critical aspects of web application behavior, resilience, and accessibility. Each profile performs genuine checks using Playwright browser automation and reports specific, actionable findings. This document specifies exactly what each profile tests, how it executes, what findings it discovers, and how results are reported—providing complete detail for implementation without prescribing implementation approach.
+HauntView provides 29 distinct automated testing profiles that verify critical aspects of web application behavior, resilience, and accessibility. Each profile performs genuine checks using Playwright browser automation and reports specific, actionable findings. This document specifies exactly what each profile tests, how it executes, what findings it discovers, and how results are reported—providing complete detail for implementation without prescribing implementation approach.
 
-The profiles are organized into five categories:
+The profiles are organized into six categories:
 
-### Device & Viewport Profiles (4)
+### Device & Viewport Profiles (8)
 
-- Mobile — 320px, 375px, 428px viewports
-- Tablet — 768px, 1024px viewports
-- Desktop — 1280px viewport
-- Desktop 4K — 3840px ultra-wide viewport
+- Mobile — iPhone 15 (390×844), Android (360×800), canonical mobile (390×844)
+- Tablet — iPad Pro (1024×1366), canonical tablet (820×1180)
+- Desktop — 1080p (1920×1080), 4K (3840×2160), canonical desktop (1280×800)
 
 ### Accessibility Profiles (4)
 
@@ -20,11 +21,12 @@ The profiles are organized into five categories:
 - Accessibility: Visual — color contrast, font size, visual impairment simulation
 - Accessibility: Cognitive — complexity, readability, cognitive load analysis
 
-### Browser Compatibility Profiles (3)
+### Browser Compatibility Profiles (4)
 
+- Browser: WebKit — Safari engine rendering
 - Browser: Firefox — Gecko engine rendering
-- Browser: Edge — Blink/Chromium edge cases
-- Browser: Legacy — deprecated CSS, outdated JavaScript API usage
+- Browser: Edge — Blink/Chromium edge cases (native Edge channel on Windows, forced-colors)
+- Browser: Legacy — deprecated CSS, outdated JavaScript API usage (IE11 compat)
 
 ### Internationalization Profiles (3)
 
@@ -32,19 +34,22 @@ The profiles are organized into five categories:
 - i18n: CJK — Chinese, Japanese, Korean character rendering
 - i18n: Mixed — bidirectional text, multilingual content
 
-### Core Resilience & Security Profiles (13)
+### Core Resilience & Security Profiles (9)
 
 - Image Failure — layout with blocked images, alt text verification
 - Font Failure — fallback font rendering, custom font blocking
 - JavaScript Disabled — progressive enhancement, SSR verification
 - Reduced Motion — respects prefers-reduced-motion, animation safety
-- Console Errors — JavaScript errors, failed network requests
 - Offline — service worker, cached content, offline indicators
 - Broken Links — 404 detection, link validation
 - Network Resilience — slow 3G/4G simulation, packet loss, high latency
-- Performance — Core Web Vitals (FCP, LCP, CLS, TTFB)
 - Security Hygiene — HTTPS, security headers, mixed content detection
 - Form Resilience — validation, error handling, submission flows
+
+### Analysis Profiles (2)
+
+- Console Errors — JavaScript errors, failed network requests
+- Performance — Core Web Vitals (FCP, LCP, CLS, TTFB)
 
 Users can run individual profiles or execute the Full Test suite (rite ID: `full`), which runs all available profiles and aggregates results.
 
@@ -56,7 +61,7 @@ Users can run individual profiles or execute the Full Test suite (rite ID: `full
 - **Test Run**: A single execution of one or more testing profiles against a target URL
 - **Target URL**: The web application URL being tested (e.g., `https://example.com` or `localhost:3000`)
 - **Finding**: A specific issue, observation, or violation discovered during test execution
-- **Severity Level**: Classification of finding importance (Critical, High, Medium, Low, Info)
+- **Severity Level**: Classification of finding importance. **As built:** `info | warning | serious`, paired with a `confidence` of `observed | measured | heuristic` (`heuristic` can never exceed `warning`). The planned `Critical/High/Medium/Low/Info` scale was simplified during implementation.
 - **Baseline**: A reference screenshot or performance metric from a previous test run used for comparison
 - **Viewport**: The visible browser window dimensions (width × height in pixels)
 - **Screenshot**: A pixel-perfect image of the rendered page at a specific viewport size
@@ -69,7 +74,7 @@ Users can run individual profiles or execute the Full Test suite (rite ID: `full
 - **Accessibility Violation**: Failure to meet WCAG 2.1 Level AA standards (missing alt text, poor contrast, missing labels, etc.)
 - **Broken Link**: A hyperlink that returns HTTP 404, 5xx status, or times out
 - **Performance Metric**: Quantitative measurement of page load time (FCP, LCP, CLS, TTFB, Total Load Time)
-- **Report**: Downloadable document (HTML/PDF) containing test results, screenshots, findings, and recommendations
+- **Report**: Downloadable document (HTML, Markdown, JSON, or Zip bundle — no PDF) containing test results, screenshots, findings, and recommendations
 - **MCP Server**: Interface exposing HauntView testing tools to Kiro via Model Context Protocol
 
 ---
@@ -588,21 +593,13 @@ Users can run individual profiles or execute the Full Test suite (rite ID: `full
 
 #### Acceptance Criteria
 
-1. WHEN the Full Test Profile executes, THE Test Engine SHALL run all 27 individual profiles sequentially:
-   - Mobile Responsive Test
-   - Tablet Responsive Test
-   - Desktop Responsive Test
-   - Desktop 4K Test
-   - Accessibility: Screen Reader Test
-   - Accessibility: Keyboard Test
-   - Accessibility: Visual Test
-   - Accessibility: Cognitive Test
-   - Browser: Firefox Test
-   - Browser: Edge Test
-   - Browser: Legacy Test
-   - i18n: RTL Test
-   - i18n: CJK Test
-   - i18n: Mixed (Bidirectional) Test
+1. WHEN the Full Test Profile executes, THE Test Engine SHALL run all 29 individual profiles (or sequentially when concurrency is disabled — the default):
+   - Mobile Responsive Test (iPhone 15, Android, canonical mobile)
+   - Tablet Responsive Test (iPad Pro, canonical tablet)
+   - Desktop Responsive Test (1080p, 4K, canonical desktop)
+   - Accessibility: Screen Reader / Keyboard / Visual / Cognitive Tests
+   - Browser: WebKit / Firefox / Edge / Legacy Tests
+   - i18n: RTL / CJK / Mixed (Bidirectional) Tests
    - Image Failure Test
    - Font Failure Test
    - JavaScript Disabled Test
@@ -617,11 +614,11 @@ Users can run individual profiles or execute the Full Test suite (rite ID: `full
 2. THE Full Test Profile SHALL maintain consistent state between profile runs (same target URL, consistent timing)
 3. THE Test Engine SHALL report progress indicating which profile is executing
 4. THE Test Engine SHALL continue executing remaining profiles even if one profile fails
-5. THE Test Engine SHALL aggregate all findings from all 27 profiles
+5. THE Test Engine SHALL aggregate all findings from all 29 profiles
 6. WHEN Full Test execution completes, THE Test Report SHALL include:
    - Summary showing which profiles executed successfully
    - Summary of all findings from all profiles
-   - Count of findings by severity level (Critical, High, Medium, Low, Info)
+   - Count of findings by severity level (`info`, `warning`, `serious`) and confidence (`observed`, `measured`, `heuristic`)
    - Individual report sections for each profile
    - Recommendations prioritized by severity
    - Overall assessment of web application health
@@ -639,11 +636,10 @@ Users can run individual profiles or execute the Full Test suite (rite ID: `full
 9. THE Test Engine SHALL estimate total execution time before starting
 10. THE Test Engine SHALL allow canceling the Full Test run (remaining profiles will not execute)
 11. THE Test Profile SHALL classify overall findings as:
-    - Critical: Multiple critical issues across profiles
-    - High: Significant issues requiring attention
-    - Medium: Moderate issues with improvement opportunities
-    - Low: Minor issues and optimization opportunities
-    - Info: Web application in good health
+    - Serious: Multiple serious issues across profiles
+    - Warning: Significant issues requiring attention
+    - Info: Moderate issues with improvement opportunities / minor observations
+    - (Confidence `heuristic` findings are capped at `warning` severity)
 
 ---
 
@@ -1032,3 +1028,24 @@ A testing profile is considered successfully executed when:
 4. WHEN bidirectional text causes horizontal overflow or text overlap, THE Test Profile SHALL report `serious` findings
 5. WHEN `<bdi>` or `dir` attributes are absent on inline mixed-direction spans, THE Test Profile SHALL report `info` findings
 6. THE Test Report SHALL include: bidirectional screenshot and a list of isolation issues
+
+---
+
+## As-Built Status (v0.3.0)
+
+All specified profiles shipped, plus two additions not in this spec's requirements list: `browser-webkit` (WebKit engine rite) and five extra device-viewport variants (`mobile-iphone15`, `mobile-android`, `tablet-ipad`, `desktop-1080p`, plus canonical `mobile`/`tablet`/`desktop` aliases).
+
+Key deltas between spec and shipped code:
+
+| Area | Specified | Shipped |
+| ---- | --------- | ------- |
+| Profile count | 27 | **29** |
+| Implementation style | Function-based executors (`executeProfileX()`) with shared utility modules | Class-based profiles in `src/profiles/<kebab-name>.ts`, registered as `ProfileConfig` in `src/core/profile-manager.ts`; two execution shapes (`ExecutableProfile` on a `Page`, `BrowserExecutableProfile` on a `Browser`) |
+| Severity model | `Critical/High/Medium/Low/Info` | `info/warning/serious` + `confidence: observed/measured/heuristic`; `heuristic` capped at `warning` |
+| Finding/evidence model | `Finding` with `Evidence { screenshots, errorMessages, metrics, htmlContent, logs }` | `CanonicalFinding` (Zod contract in `src/types/contracts.ts`) with typed `Evidence` union: `screenshot/request/console/dom/header/metric/axe`; every finding requires ≥1 evidence item |
+| Full Test | `FullTestProfile` class | Engine-level "run all registered rites" (`requestedRites: ['full']` expansion); no separate profile class |
+| Untrusted content | Not specified | All page-derived text wrapped in `UntrustedText` (control chars stripped, ≤300 chars) — prompt-injection guard |
+| Concurrency | Sequential only | Sequential default; opt-in bounded concurrency (hardware-capped, disabled when hosted) |
+| Reports | HTML/Markdown/JSON | HTML, Markdown, Zip bundle, JSON via `src/reports/ReportFactory` |
+
+**Verification:** each shipped profile has a Jest suite under `src/profiles/__tests__/` where listed in `tasks.md`; 39 suites / 211 tests pass; Playwright e2e in `tests/e2e/`.

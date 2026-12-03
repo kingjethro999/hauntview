@@ -5,12 +5,12 @@
 
 ## Specs
 
-| Spec | Files |
-|---|---|
-| hauntview-core | .config.kiro, design.md, requirements.md, tasks.md |
+| Spec                       | Files                                              |
+| -------------------------- | -------------------------------------------------- |
+| hauntview-core             | .config.kiro, design.md, requirements.md, tasks.md |
 | hauntview-testing-profiles | .config.kiro, design.md, requirements.md, tasks.md |
-| hauntview-ui-design | .config.kiro, design.md, requirements.md, tasks.md |
-| submission-kit | design.md, requirements.md, tasks.md |
+| hauntview-ui-design        | .config.kiro, design.md, requirements.md, tasks.md |
+| submission-kit             | design.md, requirements.md, tasks.md               |
 
 ## Steering Files
 

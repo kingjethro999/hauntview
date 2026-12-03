@@ -24,8 +24,8 @@ Verify the environment is ready to run HauntView rites before any testing work.
 4. **MCP registration** — confirm `.kiro/settings/mcp.json` registers the
    HauntView server (`power/mcp.json` is the source config).
 5. **Smoke test** — call `list-test-profiles`. A healthy server returns all 29
-    profiles. If the call fails, check that the MCP server process started and
-    that stdout is reserved for protocol traffic (logs must go to stderr).
+   profiles. If the call fails, check that the MCP server process started and
+   that stdout is reserved for protocol traffic (logs must go to stderr).
 6. **Optional sanity rite** — run `run-test-profile` against a simple public
    page (e.g. `https://example.com`) with the `console-errors` rite to confirm
    end-to-end execution.
