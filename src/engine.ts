@@ -34,6 +34,7 @@ import { I18nMixedProfile } from './profiles/i18n-mixed';
 import { BrowserFirefoxProfile } from './profiles/browser-firefox';
 import { BrowserEdgeProfile } from './profiles/browser-edge';
 import { BrowserLegacyProfile } from './profiles/browser-legacy';
+import { BrowserWebKitProfile } from './profiles/browser-webkit';
 import { ImageFailureProfile } from './profiles/image-failure';
 import { FontFailureProfile } from './profiles/font-failure';
 import { JsDisabledProfile } from './profiles/js-disabled';
@@ -47,6 +48,14 @@ import { FormResilienceProfile } from './profiles/form-resilience';
 interface ExecutableProfile {
   execute(page: Page, url: string, context?: ProfileContext): Promise<ProfileResult>;
 }
+
+const BROWSER_BASED_PROFILES = new Set([
+  'js-disabled',
+  'reduced-motion',
+  'offline',
+  'network-resilience',
+  'form-resilience',
+]);
 
 /** Profiles that manage their own BrowserContext and accept a Browser instance. */
 export interface BrowserExecutableProfile {
@@ -169,10 +178,7 @@ export class HauntViewEngine {
     await this.screenshotManager.initialize();
 
     // Determine which profiles to run
-    let executionOrder = this.profileManager.getOptimalExecutionOrder();
-    if (options.profiles && options.profiles.length > 0) {
-      executionOrder = executionOrder.filter((p) => options.profiles!.includes(p.id));
-    }
+    const executionOrder = this.profileManager.resolveProfileIds(options.profiles);
 
     // Resolve concurrency settings & apply hosted guards
     const resolved = resolveConcurrency(options);
@@ -350,11 +356,51 @@ export class HauntViewEngine {
 
     const browser = await this.getOrLaunchBrowser(browserType);
 
+    if (BROWSER_BASED_PROFILES.has(profileId)) {
+      if (profileId === 'js-disabled') {
+        return new JsDisabledProfile(profileId, 'JS Disabled').execute(
+          browser,
+          url,
+          context,
+          this.screenshotManager
+        );
+      }
+      if (profileId === 'reduced-motion') {
+        return new ReducedMotionProfile(profileId, 'Reduced Motion').execute(
+          browser,
+          url,
+          context,
+          this.screenshotManager
+        );
+      }
+      if (profileId === 'offline') {
+        return new OfflineProfile(profileId, 'Offline').execute(
+          browser,
+          url,
+          context,
+          this.screenshotManager
+        );
+      }
+      if (profileId === 'network-resilience') {
+        return new NetworkResilienceProfile(profileId, 'Network Resilience').execute(
+          browser,
+          url,
+          context,
+          this.screenshotManager
+        );
+      }
+      return new FormResilienceProfile(profileId, 'Form Resilience').execute(
+        browser,
+        url,
+        context,
+        this.screenshotManager
+      );
+    }
+
     const page = await this.browserPool.acquirePage(browserType, context, browser);
 
     try {
-      let profile: ExecutableProfile | undefined;
-      let result: ProfileResult | undefined;
+      let profile: ExecutableProfile;
 
       // Device profiles
       if (
@@ -403,6 +449,8 @@ export class HauntViewEngine {
         profile = new BrowserEdgeProfile(profileId, 'Browser - Edge');
       } else if (profileId === 'browser-legacy') {
         profile = new BrowserLegacyProfile(profileId, 'Browser - Legacy');
+      } else if (profileId === 'browser-webkit') {
+        profile = new BrowserWebKitProfile(profileId, 'Browser - WebKit');
       } else if (profileId.startsWith('browser-')) {
         profile = new ConsoleErrorsProfile(profileId, `Browser - ${profileId}`);
 
@@ -415,62 +463,43 @@ export class HauntViewEngine {
         profile = new BrokenLinksProfile(profileId, 'Broken Links');
       } else if (profileId === 'security-hygiene') {
         profile = new SecurityHygieneProfile(profileId, 'Security Hygiene');
-
-        // Canonical rites — Browser-based (manage their own context)
-      } else if (profileId === 'js-disabled') {
-        const p = new JsDisabledProfile(profileId, 'JS Disabled');
-        result = await p.execute(browser, url, context, this.screenshotManager);
-      } else if (profileId === 'reduced-motion') {
-        const p = new ReducedMotionProfile(profileId, 'Reduced Motion');
-        result = await p.execute(browser, url, context, this.screenshotManager);
-      } else if (profileId === 'offline') {
-        const p = new OfflineProfile(profileId, 'Offline');
-        result = await p.execute(browser, url, context, this.screenshotManager);
-      } else if (profileId === 'network-resilience') {
-        const p = new NetworkResilienceProfile(profileId, 'Network Resilience');
-        result = await p.execute(browser, url, context, this.screenshotManager);
-      } else if (profileId === 'form-resilience') {
-        const p = new FormResilienceProfile(profileId, 'Form Resilience');
-        result = await p.execute(browser, url, context, this.screenshotManager);
       } else {
         // Default fallback
         profile = new ConsoleErrorsProfile(profileId, profileId);
       }
 
-      if (!result) {
-        result = await profile!.execute(page, url, context);
+      const result = await profile.execute(page, url, context);
 
-        // Capture actual apparition screenshot plate
-        try {
-          const screenshotMeta = await this.screenshotManager.captureScreenshot(
-            page,
-            profileId,
-            url,
-            context.viewport,
-            { fullPage: false }
-          );
-          result.screenshots = [screenshotMeta];
+      // Capture actual apparition screenshot plate
+      try {
+        const screenshotMeta = await this.screenshotManager.captureScreenshot(
+          page,
+          profileId,
+          url,
+          context.viewport,
+          { fullPage: false }
+        );
+        result.screenshots = [screenshotMeta];
 
-          // Attach visual evidence to findings
-          for (const finding of result.findings) {
-            if (!finding.details) finding.details = {};
-            finding.details.screenshot = screenshotMeta.fileName;
-            if (!Array.isArray(finding.evidence)) {
-              finding.evidence = [];
-            }
-            finding.evidence.push({ kind: 'screenshot', captureId: screenshotMeta.fileName });
-            const canonical = finding.details.canonicalFinding as
-              { evidence?: unknown[] } | undefined;
-            if (canonical && Array.isArray(canonical.evidence)) {
-              canonical.evidence.push({
-                kind: 'screenshot',
-                captureId: screenshotMeta.fileName,
-              });
-            }
+        // Attach visual evidence to findings
+        for (const finding of result.findings) {
+          if (!finding.details) finding.details = {};
+          finding.details.screenshot = screenshotMeta.fileName;
+          if (!Array.isArray(finding.evidence)) {
+            finding.evidence = [];
           }
-        } catch (screenshotErr) {
-          console.warn(`Could not capture screenshot for profile ${profileId}:`, screenshotErr);
+          finding.evidence.push({ kind: 'screenshot', captureId: screenshotMeta.fileName });
+          const canonical = finding.details.canonicalFinding as
+            { evidence?: unknown[] } | undefined;
+          if (canonical && Array.isArray(canonical.evidence)) {
+            canonical.evidence.push({
+              kind: 'screenshot',
+              captureId: screenshotMeta.fileName,
+            });
+          }
         }
+      } catch (screenshotErr) {
+        console.warn(`Could not capture screenshot for profile ${profileId}:`, screenshotErr);
       }
 
       return result;
