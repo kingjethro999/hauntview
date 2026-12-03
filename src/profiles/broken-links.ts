@@ -5,6 +5,7 @@
 
 import { Page } from 'playwright';
 import pLimit from 'p-limit';
+import { validateTargetUrl } from '../lib/server/url-safety';
 import { sanitizeUntrusted } from '../types/contracts';
 import { buildFinding, executionErrorEvidence } from '../types/finding-utils';
 import { Finding, ProfileResult } from '../types';
@@ -13,44 +14,95 @@ import { navigateResilient } from './navigation';
 const CONCURRENCY = 5;
 const TIMEOUT_MS = 8000;
 const INTER_REQUEST_DELAY_MS = 100;
+const MAX_REDIRECTS = 5;
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-async function probeUrl(
-  url: string
+async function fetchWithSafeRedirects(
+  startUrl: string,
+  method: 'HEAD' | 'GET'
 ): Promise<
-  { status: number; method: 'HEAD' | 'GET' } | { status: 0; method: 'HEAD'; failure: string }
+  | { status: number; method: 'HEAD' | 'GET' }
+  | { status: 0; method: 'HEAD' | 'GET'; failure: string }
 > {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
-  try {
-    const headRes = await fetch(url, {
-      method: 'HEAD',
-      redirect: 'follow',
-      signal: controller.signal,
-    });
-    clearTimeout(timer);
-    return { status: headRes.status, method: 'HEAD' };
-  } catch {
-    clearTimeout(timer);
-    // Fallback to GET
-    const controller2 = new AbortController();
-    const timer2 = setTimeout(() => controller2.abort(), TIMEOUT_MS);
+  let currentUrl = startUrl;
+  const visited = new Set<string>([currentUrl]);
+
+  for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
     try {
-      const getRes = await fetch(url, {
-        method: 'GET',
-        redirect: 'follow',
-        signal: controller2.signal,
+      const res = await fetch(currentUrl, {
+        method,
+        redirect: 'manual',
+        signal: controller.signal,
       });
-      clearTimeout(timer2);
-      return { status: getRes.status, method: 'GET' };
+      clearTimeout(timer);
+
+      if (!REDIRECT_STATUSES.has(res.status)) {
+        return { status: res.status, method };
+      }
+
+      const location = res.headers.get('location');
+      if (!location) {
+        return { status: res.status, method };
+      }
+
+      const nextUrl = new URL(location, currentUrl).toString();
+      if (visited.has(nextUrl)) {
+        return { status: 0, method, failure: 'Redirect loop detected' };
+      }
+
+      const safety = validateTargetUrl(nextUrl, { allowLocal: true });
+      if (!safety.valid) {
+        return {
+          status: 0,
+          method,
+          failure: `Blocked redirect target: ${safety.error ?? 'unsafe URL'}`,
+        };
+      }
+
+      visited.add(nextUrl);
+      currentUrl = safety.normalizedUrl || nextUrl;
     } catch (err) {
-      clearTimeout(timer2);
-      return { status: 0, method: 'HEAD', failure: String(err) };
+      clearTimeout(timer);
+      return { status: 0, method, failure: String(err) };
     }
   }
+
+  return { status: 0, method, failure: `Exceeded maximum redirects (${MAX_REDIRECTS})` };
+}
+
+export async function probeUrl(
+  url: string
+): Promise<
+  | { status: number; method: 'HEAD' | 'GET' }
+  | { status: 0; method: 'HEAD' | 'GET'; failure: string }
+> {
+  const headRes = await fetchWithSafeRedirects(url, 'HEAD');
+  if (
+    headRes.status !== 0 &&
+    headRes.status !== 400 &&
+    headRes.status !== 405 &&
+    headRes.status !== 501
+  ) {
+    return headRes;
+  }
+
+  // Do not retry via GET if HEAD was blocked for SSRF or redirect safety reasons
+  if (
+    'failure' in headRes &&
+    (headRes.failure.startsWith('Blocked redirect target:') ||
+      headRes.failure === 'Redirect loop detected')
+  ) {
+    return headRes;
+  }
+
+  // Fallback to GET when HEAD is unsupported or errored
+  return fetchWithSafeRedirects(url, 'GET');
 }
 
 export class BrokenLinksProfile {

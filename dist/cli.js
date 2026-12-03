@@ -4,7 +4,7 @@
 import { Command } from "commander";
 
 // src/version.ts
-var VERSION = "0.3.9";
+var VERSION = "0.4.0";
 
 // src/cli/runner.ts
 import * as fs8 from "fs";
@@ -7850,40 +7850,167 @@ var OfflineProfile = class {
 
 // src/profiles/broken-links.ts
 import pLimit from "p-limit";
+
+// src/lib/server/url-safety.ts
+import ipaddr from "ipaddr.js";
+import { z as z2 } from "zod";
+var TargetUrlSchema = z2.string().min(1, "Target URL is required").max(2048, "URL exceeds maximum length of 2048 characters").refine(
+  (val) => {
+    try {
+      const parsed = new URL(val);
+      return parsed.protocol === "http:" || parsed.protocol === "https:";
+    } catch {
+      return false;
+    }
+  },
+  { message: "Only http:// and https:// protocols are supported" }
+).refine(
+  (val) => {
+    try {
+      const parsed = new URL(val);
+      return !parsed.username && !parsed.password;
+    } catch {
+      return false;
+    }
+  },
+  { message: "URLs containing embedded credentials are not allowed" }
+);
+function isSafeIp(ipString, allowLocal = true) {
+  if (!ipaddr.isValid(ipString)) {
+    return false;
+  }
+  if (ipString === "169.254.169.254") {
+    return false;
+  }
+  const parsed = ipaddr.parse(ipString);
+  if (parsed.kind() === "ipv6") {
+    const ipv6 = parsed;
+    if (ipv6.isIPv4MappedAddress()) {
+      return isSafeIp(ipv6.toIPv4Address().toString(), allowLocal);
+    }
+  }
+  const range = parsed.range();
+  const alwaysBlockedRanges = [
+    "linkLocal",
+    // covers 169.254.0.0/16 (including cloud metadata)
+    "multicast",
+    "broadcast",
+    "carrierGradeNat",
+    "unspecified"
+  ];
+  if (alwaysBlockedRanges.includes(range)) {
+    return false;
+  }
+  if (parsed.kind() === "ipv6") {
+    const ipv6 = parsed;
+    const firstByte = ipv6.parts[0] >> 8;
+    const isUniqueLocal = (firstByte & 254) === 252;
+    if (isUniqueLocal) {
+      return process.env.HAUNT_ALLOW_PRIVATE === "1";
+    }
+  }
+  if (range === "loopback") {
+    return allowLocal;
+  }
+  if (range === "private") {
+    return process.env.HAUNT_ALLOW_PRIVATE === "1";
+  }
+  return true;
+}
+function validateTargetUrl(input2, options = { allowLocal: true }) {
+  const allowLocal = options.allowLocal ?? true;
+  const parsedZod = TargetUrlSchema.safeParse(input2.trim());
+  if (!parsedZod.success) {
+    return {
+      valid: false,
+      error: parsedZod.error.issues[0]?.message || "Invalid URL format"
+    };
+  }
+  let parsed;
+  try {
+    parsed = new URL(input2.trim());
+  } catch {
+    return { valid: false, error: "Could not parse URL" };
+  }
+  const hostname = parsed.hostname.toLowerCase();
+  const rawHost = hostname.startsWith("[") && hostname.endsWith("]") ? hostname.slice(1, -1) : hostname;
+  const isLocalHostName = rawHost === "localhost" || rawHost.endsWith(".localhost") || rawHost.endsWith(".local") || rawHost.endsWith(".test");
+  if (isLocalHostName) {
+    if (!allowLocal) {
+      return { valid: false, error: "Localhost destinations are not allowed in this mode" };
+    }
+    return { valid: true, normalizedUrl: parsed.toString() };
+  }
+  if (ipaddr.isValid(rawHost)) {
+    if (!isSafeIp(rawHost, allowLocal)) {
+      return {
+        valid: false,
+        error: `IP address ${rawHost} is blocked for safety reasons`
+      };
+    }
+  }
+  return { valid: true, normalizedUrl: parsed.toString() };
+}
+
+// src/profiles/broken-links.ts
 var CONCURRENCY = 5;
 var TIMEOUT_MS = 8e3;
 var INTER_REQUEST_DELAY_MS = 100;
+var MAX_REDIRECTS = 5;
+var REDIRECT_STATUSES = /* @__PURE__ */ new Set([301, 302, 303, 307, 308]);
 function sleep(ms) {
   return new Promise((resolve3) => setTimeout(resolve3, ms));
 }
-async function probeUrl(url) {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
-  try {
-    const headRes = await fetch(url, {
-      method: "HEAD",
-      redirect: "follow",
-      signal: controller.signal
-    });
-    clearTimeout(timer);
-    return { status: headRes.status, method: "HEAD" };
-  } catch {
-    clearTimeout(timer);
-    const controller2 = new AbortController();
-    const timer2 = setTimeout(() => controller2.abort(), TIMEOUT_MS);
+async function fetchWithSafeRedirects(startUrl, method) {
+  let currentUrl = startUrl;
+  const visited = /* @__PURE__ */ new Set([currentUrl]);
+  for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
     try {
-      const getRes = await fetch(url, {
-        method: "GET",
-        redirect: "follow",
-        signal: controller2.signal
+      const res = await fetch(currentUrl, {
+        method,
+        redirect: "manual",
+        signal: controller.signal
       });
-      clearTimeout(timer2);
-      return { status: getRes.status, method: "GET" };
+      clearTimeout(timer);
+      if (!REDIRECT_STATUSES.has(res.status)) {
+        return { status: res.status, method };
+      }
+      const location = res.headers.get("location");
+      if (!location) {
+        return { status: res.status, method };
+      }
+      const nextUrl = new URL(location, currentUrl).toString();
+      if (visited.has(nextUrl)) {
+        return { status: 0, method, failure: "Redirect loop detected" };
+      }
+      const safety = validateTargetUrl(nextUrl, { allowLocal: true });
+      if (!safety.valid) {
+        return {
+          status: 0,
+          method,
+          failure: `Blocked redirect target: ${safety.error ?? "unsafe URL"}`
+        };
+      }
+      visited.add(nextUrl);
+      currentUrl = safety.normalizedUrl || nextUrl;
     } catch (err) {
-      clearTimeout(timer2);
-      return { status: 0, method: "HEAD", failure: String(err) };
+      clearTimeout(timer);
+      return { status: 0, method, failure: String(err) };
     }
   }
+  return { status: 0, method, failure: `Exceeded maximum redirects (${MAX_REDIRECTS})` };
+}
+async function probeUrl(url) {
+  const headRes = await fetchWithSafeRedirects(url, "HEAD");
+  if (headRes.status !== 0 && headRes.status !== 400 && headRes.status !== 405 && headRes.status !== 501) {
+    return headRes;
+  }
+  if ("failure" in headRes && (headRes.failure.startsWith("Blocked redirect target:") || headRes.failure === "Redirect loop detected")) {
+    return headRes;
+  }
+  return fetchWithSafeRedirects(url, "GET");
 }
 var BrokenLinksProfile = class {
   constructor(profileId, profileName) {
@@ -9054,107 +9181,6 @@ var HauntViewEngine = class {
     };
   }
 };
-
-// src/lib/server/url-safety.ts
-import ipaddr from "ipaddr.js";
-import { z as z2 } from "zod";
-var TargetUrlSchema = z2.string().min(1, "Target URL is required").max(2048, "URL exceeds maximum length of 2048 characters").refine(
-  (val) => {
-    try {
-      const parsed = new URL(val);
-      return parsed.protocol === "http:" || parsed.protocol === "https:";
-    } catch {
-      return false;
-    }
-  },
-  { message: "Only http:// and https:// protocols are supported" }
-).refine(
-  (val) => {
-    try {
-      const parsed = new URL(val);
-      return !parsed.username && !parsed.password;
-    } catch {
-      return false;
-    }
-  },
-  { message: "URLs containing embedded credentials are not allowed" }
-);
-function isSafeIp(ipString, allowLocal = true) {
-  if (!ipaddr.isValid(ipString)) {
-    return false;
-  }
-  if (ipString === "169.254.169.254") {
-    return false;
-  }
-  const parsed = ipaddr.parse(ipString);
-  if (parsed.kind() === "ipv6") {
-    const ipv6 = parsed;
-    if (ipv6.isIPv4MappedAddress()) {
-      return isSafeIp(ipv6.toIPv4Address().toString(), allowLocal);
-    }
-  }
-  const range = parsed.range();
-  const alwaysBlockedRanges = [
-    "linkLocal",
-    // covers 169.254.0.0/16 (including cloud metadata)
-    "multicast",
-    "broadcast",
-    "carrierGradeNat",
-    "unspecified"
-  ];
-  if (alwaysBlockedRanges.includes(range)) {
-    return false;
-  }
-  if (parsed.kind() === "ipv6") {
-    const ipv6 = parsed;
-    const firstByte = ipv6.parts[0] >> 8;
-    const isUniqueLocal = (firstByte & 254) === 252;
-    if (isUniqueLocal) {
-      return process.env.HAUNT_ALLOW_PRIVATE === "1";
-    }
-  }
-  if (range === "loopback") {
-    return allowLocal;
-  }
-  if (range === "private") {
-    return process.env.HAUNT_ALLOW_PRIVATE === "1";
-  }
-  return true;
-}
-function validateTargetUrl(input2, options = { allowLocal: true }) {
-  const allowLocal = options.allowLocal ?? true;
-  const parsedZod = TargetUrlSchema.safeParse(input2.trim());
-  if (!parsedZod.success) {
-    return {
-      valid: false,
-      error: parsedZod.error.issues[0]?.message || "Invalid URL format"
-    };
-  }
-  let parsed;
-  try {
-    parsed = new URL(input2.trim());
-  } catch {
-    return { valid: false, error: "Could not parse URL" };
-  }
-  const hostname = parsed.hostname.toLowerCase();
-  const rawHost = hostname.startsWith("[") && hostname.endsWith("]") ? hostname.slice(1, -1) : hostname;
-  const isLocalHostName = rawHost === "localhost" || rawHost.endsWith(".localhost") || rawHost.endsWith(".local") || rawHost.endsWith(".test");
-  if (isLocalHostName) {
-    if (!allowLocal) {
-      return { valid: false, error: "Localhost destinations are not allowed in this mode" };
-    }
-    return { valid: true, normalizedUrl: parsed.toString() };
-  }
-  if (ipaddr.isValid(rawHost)) {
-    if (!isSafeIp(rawHost, allowLocal)) {
-      return {
-        valid: false,
-        error: `IP address ${rawHost} is blocked for safety reasons`
-      };
-    }
-  }
-  return { valid: true, normalizedUrl: parsed.toString() };
-}
 
 // src/lib/server/database.ts
 import Database from "better-sqlite3";
