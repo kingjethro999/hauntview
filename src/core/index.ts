@@ -8,3 +8,5 @@ export { FindingClassifier } from './finding-classifier';
 export { ProfileManager } from './profile-manager';
 export { calculateResilienceScore, gradeForScore } from './resilience-scorer';
 export type { ResilienceGrade, ResilienceScoreResult } from './resilience-scorer';
+export { evaluateQualityGate, FailOnLevelSchema, QualityGatePolicySchema } from './quality-gate';
+export type { FailOnLevel, QualityGatePolicy, QualityGateResult } from './quality-gate';
