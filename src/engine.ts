@@ -12,6 +12,8 @@ import { BrowserPool } from './core/browser-pool';
 import { FindingClassifier } from './core/finding-classifier';
 import { ScreenshotManager } from './core/screenshot-manager';
 import { computeDiff } from './core/visual-diff';
+import { applySuppressions, type SuppressionRule } from './core/suppression-engine';
+import { calculateResilienceScore } from './core/resilience-scorer';
 import {
   TestExecutionOptions,
   TestReport,
@@ -348,7 +350,8 @@ export class HauntViewEngine {
       options.url,
       startTime,
       endTime,
-      profileResults
+      profileResults,
+      options.suppressions
     );
 
     return testReport;
@@ -724,24 +727,36 @@ export class HauntViewEngine {
     url: string,
     startTime: number,
     endTime: number,
-    profileResults: ProfileResult[]
+    profileResults: ProfileResult[],
+    suppressions?: SuppressionRule[]
   ): TestReport {
     // Deduplicate findings
     const allFindings = profileResults.flatMap((r) => r.findings);
     const deduplicatedFindings = this.classifier.deduplicateFindings(allFindings);
 
+    let activeFindings = deduplicatedFindings;
+    let suppressedCount = 0;
+
+    if (suppressions && suppressions.length > 0) {
+      const suppressionResult = applySuppressions(deduplicatedFindings, suppressions);
+      activeFindings = suppressionResult.active;
+      suppressedCount = suppressionResult.suppressed.length;
+    }
+
     // Calculate summary
     const findingsBySeverity = {
-      error: deduplicatedFindings.filter((f) => f.severity === 'error').length,
-      warning: deduplicatedFindings.filter((f) => f.severity === 'warning').length,
-      info: deduplicatedFindings.filter((f) => f.severity === 'info').length,
+      error: activeFindings.filter((f) => f.severity === 'error').length,
+      warning: activeFindings.filter((f) => f.severity === 'warning').length,
+      info: activeFindings.filter((f) => f.severity === 'info').length,
     };
 
     const findingsByCategory = new Map<string, number>();
-    for (const finding of deduplicatedFindings) {
+    for (const finding of activeFindings) {
       const category = finding.category || 'uncategorized';
       findingsByCategory.set(category, (findingsByCategory.get(category) || 0) + 1);
     }
+
+    const resilience = calculateResilienceScore(profileResults, activeFindings);
 
     return {
       id: reportId,
@@ -754,10 +769,14 @@ export class HauntViewEngine {
         totalProfiles: profileResults.length,
         successfulProfiles: profileResults.filter((r) => r.success).length,
         failedProfiles: profileResults.filter((r) => !r.success).length,
-        totalFindings: deduplicatedFindings.length,
+        totalFindings: activeFindings.length,
         findingsBySeverity,
         findingsByCategory: Object.fromEntries(findingsByCategory),
-        canonicalizedFindings: deduplicatedFindings.filter((f) => f.canonicalHash).length,
+        canonicalizedFindings: activeFindings.filter((f) => f.canonicalHash).length,
+        resilienceScore: resilience.score,
+        grade: resilience.grade,
+        categoryScores: resilience.categoryScores,
+        suppressedFindings: suppressedCount,
       },
     };
   }

@@ -4,7 +4,7 @@
 import { Command } from "commander";
 
 // src/version.ts
-var VERSION = "0.6.4";
+var VERSION = "0.6.5";
 
 // src/cli/runner.ts
 import * as fs10 from "fs";
@@ -1648,6 +1648,138 @@ function clusterChangedRegions(changedMask, width, height) {
   }
   regions.sort((a, b) => b.width * b.height - a.width * a.height);
   return regions.slice(0, 20);
+}
+
+// src/core/suppression-engine.ts
+import { z as z2 } from "zod";
+var SuppressionRuleSchema = z2.object({
+  ruleId: z2.string().min(1).optional(),
+  profileId: z2.string().min(1).optional(),
+  category: z2.string().min(1).optional(),
+  messagePattern: z2.string().min(1).optional(),
+  reason: z2.string().min(3),
+  expiresAt: z2.string().optional()
+}).refine((r) => Boolean(r.ruleId || r.profileId || r.category || r.messagePattern), {
+  message: "Suppression rule must specify at least one of ruleId, profileId, category, or messagePattern"
+});
+function isRuleExpired(rule, nowMs) {
+  if (!rule.expiresAt) return false;
+  const parsed = Date.parse(rule.expiresAt);
+  if (!Number.isFinite(parsed)) return false;
+  return parsed <= nowMs;
+}
+function matchesPattern(message, pattern) {
+  try {
+    const regex = new RegExp(pattern, "i");
+    return regex.test(message);
+  } catch {
+    return message.toLowerCase().includes(pattern.toLowerCase());
+  }
+}
+function matchesRule(finding, rule) {
+  if (rule.ruleId && finding.id !== rule.ruleId) {
+    return false;
+  }
+  if (rule.profileId && finding.profileId !== rule.profileId) {
+    return false;
+  }
+  if (rule.category && finding.category !== rule.category) {
+    return false;
+  }
+  if (rule.messagePattern && !matchesPattern(finding.message, rule.messagePattern)) {
+    return false;
+  }
+  return true;
+}
+function applySuppressions(findings, rules, now = Date.now()) {
+  const activeRules = [];
+  const expiredRules = [];
+  for (const rawRule of rules) {
+    const rule = SuppressionRuleSchema.parse(rawRule);
+    if (isRuleExpired(rule, now)) {
+      expiredRules.push(rule);
+    } else {
+      activeRules.push(rule);
+    }
+  }
+  const active = [];
+  const suppressed = [];
+  for (const finding of findings) {
+    const matchingRule = activeRules.find((rule) => matchesRule(finding, rule));
+    if (matchingRule) {
+      suppressed.push({ finding, rule: matchingRule });
+    } else {
+      active.push(finding);
+    }
+  }
+  return { active, suppressed, expiredRules };
+}
+
+// src/core/resilience-scorer.ts
+var WEIGHT_ERROR = 12;
+var WEIGHT_WARNING_OBSERVED = 4;
+var WEIGHT_WARNING_HEURISTIC = 2;
+var WEIGHT_INFO = 1;
+var MAX_INFO_DEDUCTION = 10;
+var WEIGHT_FAILED_PROFILE = 8;
+function isHeuristicFinding(finding) {
+  const canonical = finding.details?.canonicalFinding;
+  return canonical?.confidence === "heuristic";
+}
+function gradeForScore(score) {
+  if (score >= 95) return "A+";
+  if (score >= 88) return "A";
+  if (score >= 75) return "B";
+  if (score >= 60) return "C";
+  if (score >= 45) return "D";
+  return "F";
+}
+function clampScore(value) {
+  return Math.max(0, Math.min(100, Math.round(value)));
+}
+function calculateResilienceScore(profileResults, deduplicatedFindings) {
+  let errorDeduction = 0;
+  let warningDeduction = 0;
+  let rawInfoDeduction = 0;
+  const categoryDeductions = {};
+  for (const finding of deduplicatedFindings) {
+    const category = finding.category || "general";
+    if (!categoryDeductions[category]) {
+      categoryDeductions[category] = { main: 0, info: 0 };
+    }
+    if (finding.severity === "error") {
+      errorDeduction += WEIGHT_ERROR;
+      categoryDeductions[category].main += WEIGHT_ERROR;
+    } else if (finding.severity === "warning") {
+      const weight = isHeuristicFinding(finding) ? WEIGHT_WARNING_HEURISTIC : WEIGHT_WARNING_OBSERVED;
+      warningDeduction += weight;
+      categoryDeductions[category].main += weight;
+    } else {
+      rawInfoDeduction += WEIGHT_INFO;
+      categoryDeductions[category].info += WEIGHT_INFO;
+    }
+  }
+  const infoDeduction = Math.min(MAX_INFO_DEDUCTION, rawInfoDeduction);
+  const crashedProfilesCount = profileResults.filter((r) => !r.success && Boolean(r.error)).length;
+  const failedProfilesDeduction = crashedProfilesCount * WEIGHT_FAILED_PROFILE;
+  const totalDeduction = errorDeduction + warningDeduction + infoDeduction + failedProfilesDeduction;
+  const score = clampScore(100 - totalDeduction);
+  const categoryScores = {};
+  for (const [category, d] of Object.entries(categoryDeductions)) {
+    const catTotal = d.main + Math.min(MAX_INFO_DEDUCTION, d.info);
+    categoryScores[category] = clampScore(100 - catTotal);
+  }
+  return {
+    score,
+    grade: gradeForScore(score),
+    categoryScores,
+    deductions: {
+      errors: errorDeduction,
+      warnings: warningDeduction,
+      info: infoDeduction,
+      failedProfiles: failedProfilesDeduction
+    }
+  };
 }
 
 // src/reports/html-generator.ts
@@ -8386,8 +8518,8 @@ import pLimit from "p-limit";
 
 // src/lib/server/url-safety.ts
 import ipaddr from "ipaddr.js";
-import { z as z2 } from "zod";
-var TargetUrlSchema = z2.string().min(1, "Target URL is required").max(2048, "URL exceeds maximum length of 2048 characters").refine(
+import { z as z3 } from "zod";
+var TargetUrlSchema = z3.string().min(1, "Target URL is required").max(2048, "URL exceeds maximum length of 2048 characters").refine(
   (val) => {
     try {
       const parsed = new URL(val);
@@ -9548,7 +9680,8 @@ var HauntViewEngine = class {
       options.url,
       startTime,
       endTime,
-      profileResults
+      profileResults,
+      options.suppressions
     );
     return testReport;
   }
@@ -9839,19 +9972,27 @@ var HauntViewEngine = class {
   /**
    * Aggregate profile results into test report
    */
-  aggregateResults(reportId, url, startTime, endTime, profileResults) {
+  aggregateResults(reportId, url, startTime, endTime, profileResults, suppressions) {
     const allFindings = profileResults.flatMap((r) => r.findings);
     const deduplicatedFindings = this.classifier.deduplicateFindings(allFindings);
+    let activeFindings = deduplicatedFindings;
+    let suppressedCount = 0;
+    if (suppressions && suppressions.length > 0) {
+      const suppressionResult = applySuppressions(deduplicatedFindings, suppressions);
+      activeFindings = suppressionResult.active;
+      suppressedCount = suppressionResult.suppressed.length;
+    }
     const findingsBySeverity = {
-      error: deduplicatedFindings.filter((f) => f.severity === "error").length,
-      warning: deduplicatedFindings.filter((f) => f.severity === "warning").length,
-      info: deduplicatedFindings.filter((f) => f.severity === "info").length
+      error: activeFindings.filter((f) => f.severity === "error").length,
+      warning: activeFindings.filter((f) => f.severity === "warning").length,
+      info: activeFindings.filter((f) => f.severity === "info").length
     };
     const findingsByCategory = /* @__PURE__ */ new Map();
-    for (const finding of deduplicatedFindings) {
+    for (const finding of activeFindings) {
       const category = finding.category || "uncategorized";
       findingsByCategory.set(category, (findingsByCategory.get(category) || 0) + 1);
     }
+    const resilience = calculateResilienceScore(profileResults, activeFindings);
     return {
       id: reportId,
       url,
@@ -9863,10 +10004,14 @@ var HauntViewEngine = class {
         totalProfiles: profileResults.length,
         successfulProfiles: profileResults.filter((r) => r.success).length,
         failedProfiles: profileResults.filter((r) => !r.success).length,
-        totalFindings: deduplicatedFindings.length,
+        totalFindings: activeFindings.length,
         findingsBySeverity,
         findingsByCategory: Object.fromEntries(findingsByCategory),
-        canonicalizedFindings: deduplicatedFindings.filter((f) => f.canonicalHash).length
+        canonicalizedFindings: activeFindings.filter((f) => f.canonicalHash).length,
+        resilienceScore: resilience.score,
+        grade: resilience.grade,
+        categoryScores: resilience.categoryScores,
+        suppressedFindings: suppressedCount
       }
     };
   }
