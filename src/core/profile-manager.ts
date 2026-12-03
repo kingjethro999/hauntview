@@ -1,12 +1,12 @@
 /**
- * ProfileManager - Orchestrates execution of all 16 testing profiles
+ * ProfileManager - Orchestrates execution of HauntView testing profiles
  * Manages profile registration, configuration, and execution coordination
  */
 
 import { ProfileConfig, ProfileContext } from '../types';
 
 /**
- * The 16 HauntView testing profiles
+ * Built-in HauntView testing profiles
  */
 const PROFILES: ProfileConfig[] = [
   // Device profiles (5)
@@ -180,13 +180,22 @@ const PROFILES: ProfileConfig[] = [
     retries: 1,
   },
 
-  // Performance profile
+  // Performance & Console profiles
   {
     id: 'performance',
     name: 'Performance',
     description: 'Core Web Vitals and performance metrics',
     enabled: true,
     viewport: { width: 1920, height: 1080, isMobile: false, hasTouch: false },
+    timeout: 30000,
+    retries: 1,
+  },
+  {
+    id: 'console-errors',
+    name: 'Console Errors',
+    description: 'Captures uncaught JavaScript exceptions, console errors, and failed requests',
+    enabled: true,
+    viewport: { width: 1280, height: 800, deviceScaleFactor: 1, isMobile: false, hasTouch: false },
     timeout: 30000,
     retries: 1,
   },
@@ -448,6 +457,33 @@ export class ProfileManager {
 
       return durationB - durationA;
     });
+  }
+
+  /**
+   * Resolve requested profile IDs (supporting 'full' and 'accessibility' composite aliases)
+   * against enabled profiles in optimal execution order.
+   */
+  resolveProfileIds(requested?: string[]): ProfileConfig[] {
+    const ordered = this.getOptimalExecutionOrder();
+    if (!requested || requested.length === 0 || requested.includes('full')) {
+      return ordered;
+    }
+
+    const expanded = new Set<string>();
+    for (const raw of requested) {
+      const id = raw.trim();
+      if (!id) continue;
+      if (id === 'accessibility') {
+        expanded.add('a11y-screenreader');
+        expanded.add('a11y-keyboard');
+        expanded.add('a11y-visual');
+        expanded.add('a11y-cognitive');
+      } else {
+        expanded.add(id);
+      }
+    }
+
+    return ordered.filter((p) => expanded.has(p.id));
   }
 
   /**

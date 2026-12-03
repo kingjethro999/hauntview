@@ -4,7 +4,7 @@
 import { Command } from "commander";
 
 // src/version.ts
-var VERSION = "0.4.5";
+var VERSION = "0.4.6";
 
 // src/cli/runner.ts
 import * as fs8 from "fs";
@@ -212,13 +212,22 @@ var PROFILES = [
     timeout: 3e4,
     retries: 1
   },
-  // Performance profile
+  // Performance & Console profiles
   {
     id: "performance",
     name: "Performance",
     description: "Core Web Vitals and performance metrics",
     enabled: true,
     viewport: { width: 1920, height: 1080, isMobile: false, hasTouch: false },
+    timeout: 3e4,
+    retries: 1
+  },
+  {
+    id: "console-errors",
+    name: "Console Errors",
+    description: "Captures uncaught JavaScript exceptions, console errors, and failed requests",
+    enabled: true,
+    viewport: { width: 1280, height: 800, deviceScaleFactor: 1, isMobile: false, hasTouch: false },
     timeout: 3e4,
     retries: 1
   },
@@ -449,6 +458,30 @@ var ProfileManager = class {
       const durationB = statsB?.averageDuration ?? (b.timeout || 3e4);
       return durationB - durationA;
     });
+  }
+  /**
+   * Resolve requested profile IDs (supporting 'full' and 'accessibility' composite aliases)
+   * against enabled profiles in optimal execution order.
+   */
+  resolveProfileIds(requested) {
+    const ordered = this.getOptimalExecutionOrder();
+    if (!requested || requested.length === 0 || requested.includes("full")) {
+      return ordered;
+    }
+    const expanded = /* @__PURE__ */ new Set();
+    for (const raw of requested) {
+      const id = raw.trim();
+      if (!id) continue;
+      if (id === "accessibility") {
+        expanded.add("a11y-screenreader");
+        expanded.add("a11y-keyboard");
+        expanded.add("a11y-visual");
+        expanded.add("a11y-cognitive");
+      } else {
+        expanded.add(id);
+      }
+    }
+    return ordered.filter((p) => expanded.has(p.id));
   }
   /**
    * Validate profile configuration
