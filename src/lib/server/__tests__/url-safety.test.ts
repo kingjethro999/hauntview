@@ -11,7 +11,7 @@
  * - ftp://example.com -> invalid (wrong scheme)
  */
 
-import { validateTargetUrl, isSafeIp } from '../url-safety';
+import { validateTargetUrl, validateTargetUrlWithDns, isSafeIp } from '../url-safety';
 
 describe('validateTargetUrl — §4.7 security boundaries', () => {
   const origEnv = process.env.HAUNT_ALLOW_PRIVATE;
@@ -133,5 +133,86 @@ describe('isSafeIp — direct IP checks', () => {
   it('allows public IP 8.8.8.8', () => {
     expect(isSafeIp('8.8.8.8', true)).toBe(true);
     expect(isSafeIp('8.8.8.8', false)).toBe(true);
+  });
+
+  it('unwraps IPv4-mapped IPv6 addresses to enforce IPv4 safety rules', () => {
+    process.env.HAUNT_ALLOW_PRIVATE = '1';
+    expect(isSafeIp('::ffff:169.254.169.254', true)).toBe(false);
+
+    delete process.env.HAUNT_ALLOW_PRIVATE;
+    expect(isSafeIp('::ffff:127.0.0.1', false)).toBe(false);
+    expect(isSafeIp('::ffff:127.0.0.1', true)).toBe(true);
+    expect(isSafeIp('::ffff:10.0.0.1', true)).toBe(false);
+    expect(isSafeIp('::ffff:8.8.8.8', false)).toBe(true);
+  });
+});
+
+describe('validateTargetUrl — IPv6 brackets and mapped literals', () => {
+  it('blocks bracketed IPv6 loopback [::1] when allowLocal is false', () => {
+    const result = validateTargetUrl('http://[::1]:3000', { allowLocal: false });
+    expect(result.valid).toBe(false);
+    expect(result.error).toContain('blocked');
+  });
+
+  it('blocks bracketed IPv4-mapped metadata [::ffff:169.254.169.254]', () => {
+    const result = validateTargetUrl('http://[::ffff:169.254.169.254]/latest/meta-data/');
+    expect(result.valid).toBe(false);
+  });
+
+  it('blocks bracketed IPv6 link-local [fe80::1]', () => {
+    const result = validateTargetUrl('http://[fe80::1]/');
+    expect(result.valid).toBe(false);
+  });
+});
+
+describe('validateTargetUrlWithDns — DNS rebinding protection', () => {
+  const origEnv = process.env.HAUNT_ALLOW_PRIVATE;
+
+  beforeEach(() => {
+    delete process.env.HAUNT_ALLOW_PRIVATE;
+  });
+
+  afterEach(() => {
+    if (origEnv !== undefined) {
+      process.env.HAUNT_ALLOW_PRIVATE = origEnv;
+    } else {
+      delete process.env.HAUNT_ALLOW_PRIVATE;
+    }
+  });
+
+  it('rejects hostnames that resolve to cloud metadata 169.254.169.254', async () => {
+    const result = await validateTargetUrlWithDns('https://rebind.example.com', {
+      allowLocal: true,
+      dnsLookup: async () => [{ address: '169.254.169.254' }],
+    });
+    expect(result.valid).toBe(false);
+    expect(result.error).toContain('169.254.169.254');
+  });
+
+  it('rejects hostnames that resolve to RFC 1918 10.0.0.5 by default', async () => {
+    const result = await validateTargetUrlWithDns('https://internal.example.com', {
+      allowLocal: true,
+      dnsLookup: async () => [{ address: '10.0.0.5' }],
+    });
+    expect(result.valid).toBe(false);
+    expect(result.error).toContain('10.0.0.5');
+  });
+
+  it('rejects hostnames that resolve to 127.0.0.1 when allowLocal is false', async () => {
+    const result = await validateTargetUrlWithDns('https://localtest.me', {
+      allowLocal: false,
+      dnsLookup: async () => [{ address: '127.0.0.1' }],
+    });
+    expect(result.valid).toBe(false);
+    expect(result.error).toContain('127.0.0.1');
+  });
+
+  it('accepts hostnames that resolve exclusively to public IPs', async () => {
+    const result = await validateTargetUrlWithDns('https://example.com', {
+      allowLocal: false,
+      dnsLookup: async () => [{ address: '93.184.216.34' }],
+    });
+    expect(result.valid).toBe(true);
+    expect(result.normalizedUrl).toBe('https://example.com/');
   });
 });
