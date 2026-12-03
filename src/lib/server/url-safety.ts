@@ -142,13 +142,15 @@ export function validateTargetUrl(
   }
 
   const hostname = parsed.hostname.toLowerCase();
+  const rawHost =
+    hostname.startsWith('[') && hostname.endsWith(']') ? hostname.slice(1, -1) : hostname;
 
   // Check for localhost or local domains
   const isLocalHostName =
-    hostname === 'localhost' ||
-    hostname.endsWith('.localhost') ||
-    hostname.endsWith('.local') ||
-    hostname.endsWith('.test');
+    rawHost === 'localhost' ||
+    rawHost.endsWith('.localhost') ||
+    rawHost.endsWith('.local') ||
+    rawHost.endsWith('.test');
 
   if (isLocalHostName) {
     if (!allowLocal) {
@@ -157,12 +159,12 @@ export function validateTargetUrl(
     return { valid: true, normalizedUrl: parsed.toString() };
   }
 
-  // If hostname is an IP address, validate with ipaddr.js
-  if (ipaddr.isValid(hostname)) {
-    if (!isSafeIp(hostname, allowLocal)) {
+  // If hostname is an IP address (including bracketed IPv6 like [::1]), validate with ipaddr.js
+  if (ipaddr.isValid(rawHost)) {
+    if (!isSafeIp(rawHost, allowLocal)) {
       return {
         valid: false,
-        error: `IP address ${hostname} is blocked for safety reasons`,
+        error: `IP address ${rawHost} is blocked for safety reasons`,
       };
     }
   }

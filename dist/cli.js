@@ -4,7 +4,7 @@
 import { Command } from "commander";
 
 // src/version.ts
-var VERSION = "0.3.6";
+var VERSION = "0.3.7";
 
 // src/cli/runner.ts
 import * as fs8 from "fs";
@@ -9137,18 +9137,19 @@ function validateTargetUrl(input2, options = { allowLocal: true }) {
     return { valid: false, error: "Could not parse URL" };
   }
   const hostname = parsed.hostname.toLowerCase();
-  const isLocalHostName = hostname === "localhost" || hostname.endsWith(".localhost") || hostname.endsWith(".local") || hostname.endsWith(".test");
+  const rawHost = hostname.startsWith("[") && hostname.endsWith("]") ? hostname.slice(1, -1) : hostname;
+  const isLocalHostName = rawHost === "localhost" || rawHost.endsWith(".localhost") || rawHost.endsWith(".local") || rawHost.endsWith(".test");
   if (isLocalHostName) {
     if (!allowLocal) {
       return { valid: false, error: "Localhost destinations are not allowed in this mode" };
     }
     return { valid: true, normalizedUrl: parsed.toString() };
   }
-  if (ipaddr.isValid(hostname)) {
-    if (!isSafeIp(hostname, allowLocal)) {
+  if (ipaddr.isValid(rawHost)) {
+    if (!isSafeIp(rawHost, allowLocal)) {
       return {
         valid: false,
-        error: `IP address ${hostname} is blocked for safety reasons`
+        error: `IP address ${rawHost} is blocked for safety reasons`
       };
     }
   }
