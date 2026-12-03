@@ -10,11 +10,24 @@ HauntView photographs your website under 29 different conditions — mobile layo
 
 ### Option 1: Official CLI (`haunt`)
 
-Install globally via npm to run rites directly from your terminal:
+Install the latest release directly from GitHub Releases via our hosted installer (no npm required):
+
+**macOS / Linux / WSL:**
 
 ```bash
-npm install -g hauntview
+curl -fsSL https://hauntview.onrender.com/install.sh | sh
+```
 
+**Windows (PowerShell):**
+
+```powershell
+irm https://hauntview.onrender.com/install.ps1 | iex
+```
+
+> **Tip:** `https://hauntview.onrender.com/install` also auto-detects PowerShell vs. Unix shells (`curl -fsSL https://hauntview.onrender.com/install | sh` or `irm https://hauntview.onrender.com/install | iex`).  
+> **Note:** Official CLI releases ship via [GitHub Releases](https://github.com/kingjethro999/hauntview/releases). The legacy npm package is frozen at `v0.1.9` and is no longer updated.
+
+```bash
 # Run testing rites against any URL
 haunt https://example.com
 
@@ -33,9 +46,22 @@ haunt setup
 
 # Check Node version, installed browsers, and system concurrency capability
 haunt doctor
+
+# Update to the latest GitHub Release
+haunt self-update
 ```
 
-### Option 2: Local Web Dashboard
+### Option 2: AI Agent Skill (`npx skills`)
+
+Give any AI coding agent (Kiro, Claude Code, Cursor, Codex, Antigravity, Windsurf, Copilot, etc.) full mastery of HauntView's 29 testing rites, CLI flags, MCP tools, and evidence-first fix workflow:
+
+```bash
+npx skills add kingjethro999/hauntview
+```
+
+The skill lives under [`skills/hauntview/`](skills/hauntview/SKILL.md) with progressive-disclosure references for all 29 profiles and CLI/MCP contracts.
+
+### Option 3: Local Web Dashboard
 
 ```bash
 git clone https://github.com/kingjethro999/hauntview.git
@@ -327,12 +353,18 @@ curl -X POST http://localhost:3000/api/test \
 ```
 hauntview/
 ├── VERSION                     # Single source of truth for workspace version
-├── bin/
+├── install.sh                  # POSIX shell CLI installer (macOS / Linux / WSL)
+├── install.ps1                 # PowerShell CLI installer (Windows)
 ├── dist/                       # Compiled standalone CLI bundle (dist/cli.js)
+├── skills/
+│   └── hauntview/              # Installable AI Agent Skill (`npx skills add`)
+│       ├── SKILL.md
+│       └── references/         # 29-profile catalog & CLI/MCP reference
 ├── scripts/
 │   ├── bump-version.mjs        # Version rollover bump engine
 │   ├── check-version.mjs       # Carrier sync validation
-│   ├── build-cli.mjs          # esbuild CLI packager
+│   ├── build-cli.mjs           # esbuild CLI packager
+│   ├── package-cli-release.mjs # GitHub Releases tarball/zip/SHA256 packager
 │   └── postinstall.mjs         # Safe browser setup hook
 ├── src/
 │   ├── version.ts              # Exported version constant

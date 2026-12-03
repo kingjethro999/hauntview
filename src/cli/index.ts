@@ -50,7 +50,7 @@ program
 
     // Safety fallback: if invoked as root argument with a subcommand keyword
     if (url === 'self-update' || url === 'update' || url === 'upgrade') {
-      runSelfUpdate();
+      await runSelfUpdate();
       return;
     }
     if (url === 'doctor') {
@@ -98,9 +98,9 @@ program
   .command('self-update')
   .alias('update')
   .alias('upgrade')
-  .description('Update HauntView to the latest version published on npm')
-  .action(() => {
-    runSelfUpdate();
+  .description('Update HauntView to the latest GitHub Release')
+  .action(async () => {
+    await runSelfUpdate();
   });
 
 program.parseAsync(process.argv).catch((err) => {

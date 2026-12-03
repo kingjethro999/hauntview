@@ -13,7 +13,9 @@ export const HAUNTVIEW_DOCS_MARKDOWN = `# HauntView Developer Manual (v${VERSION
 > Primary Support for Kiro IDE, Kiro Powers, and Terminal/CI Workflows.
 > Hosted Service: https://hauntview.onrender.com
 > GitHub: https://github.com/kingjethro999/hauntview
-> NPM Package: https://www.npmjs.com/package/hauntview
+> GitHub Releases: https://github.com/kingjethro999/hauntview/releases
+> CLI Installer: https://hauntview.onrender.com/install
+> Agent Skill: npx skills add kingjethro999/hauntview
 > Protocol Version: Model Context Protocol (MCP) 2024-11-05
 
 ---
@@ -28,14 +30,17 @@ Every finding carries empirical proof: DOM snippets, bounding boxes, console log
 
 ## 2. Command-Line Interface (\`haunt\` / \`hauntview\`)
 
-HauntView provides an official, zero-dependency command-line interface:
+HauntView provides an official command-line interface distributed via GitHub Releases (do not use the frozen legacy npm package at \`v0.1.9\`):
 
 \`\`\`bash
-# Install globally via npm
-npm install -g hauntview
+# macOS / Linux / WSL
+curl -fsSL https://hauntview.onrender.com/install.sh | sh
 
-# Or run instantly with npx (zero permanent installation)
-npx hauntview https://example.com
+# Windows (PowerShell)
+# irm https://hauntview.onrender.com/install.ps1 | iex
+
+# Install the HauntView skill for AI agents (Kiro, Claude Code, Cursor, Codex, etc.)
+npx skills add kingjethro999/hauntview
 \`\`\`
 
 ### 2.1 Basic Execution
@@ -128,7 +133,7 @@ haunt setup --reset
 # System diagnostics (Node version, browsers, hardware capability)
 haunt doctor
 
-# Self-update to the latest version on npm
+# Self-update to the latest GitHub Release
 haunt self-update
 # (Aliases: haunt update, haunt upgrade)
 \`\`\`
@@ -192,7 +197,15 @@ haunt self-update
 
 Connect your AI coding agent to HauntView over the Model Context Protocol (MCP). Kiro is the primary client; every other MCP client works too.
 
-### 4.1 Option A: Install as a Kiro Power (Recommended)
+### 4.1 Option A: Install the AI Agent Skill (\`npx skills\`)
+
+Install the detailed HauntView skill (\`skills/hauntview/\`) into Kiro, Claude Code, Cursor, Codex, Antigravity, Windsurf, or any open Agent Skills client:
+
+\`\`\`bash
+npx skills add kingjethro999/hauntview
+\`\`\`
+
+### 4.2 Option B: Install as a Kiro Power (Recommended for Kiro IDE)
 1. In Kiro IDE, open the **Powers** sidebar and click **Add Custom Power**.
 2. Select **Import power from GitHub**.
 3. Paste repository URL: \`https://github.com/kingjethro999/hauntview\`
@@ -203,7 +216,7 @@ Connect your AI coding agent to HauntView over the Model Context Protocol (MCP).
 - **\`exorcise-findings\`**: Automatically activated when asking Kiro to fix or patch findings discovered in reports.
 - **\`setup\`**: Configures environment, Playwright browsers, and local defaults.
 
-### 4.2 Option B: Workspace MCP Configuration (\`.kiro/settings/mcp.json\`)
+### 4.3 Option C: Workspace MCP Configuration (\`.kiro/settings/mcp.json\`)
 \`\`\`json
 {
   "mcpServers": {
@@ -216,7 +229,7 @@ Connect your AI coding agent to HauntView over the Model Context Protocol (MCP).
 }
 \`\`\`
 
-### 4.3 Remote HTTP / SSE (Hosted)
+### 4.4 Remote HTTP / SSE (Hosted)
 
 Connect any MCP client over Server-Sent Events directly to the hosted engine — no local install.
 
@@ -230,7 +243,7 @@ Connect any MCP client over Server-Sent Events directly to the hosted engine —
 }
 \`\`\`
 
-### 4.4 Cursor (\`.cursor/mcp.json\`)
+### 4.5 Cursor (\`.cursor/mcp.json\`)
 
 \`\`\`json
 {
@@ -243,7 +256,7 @@ Connect any MCP client over Server-Sent Events directly to the hosted engine —
 }
 \`\`\`
 
-### 4.5 Windsurf (\`~/.codeium/windsurf/mcp_config.json\`)
+### 4.6 Windsurf (\`~/.codeium/windsurf/mcp_config.json\`)
 
 \`\`\`json
 {
@@ -256,7 +269,7 @@ Connect any MCP client over Server-Sent Events directly to the hosted engine —
 }
 \`\`\`
 
-### 4.6 VS Code (\`.vscode/mcp.json\`)
+### 4.7 VS Code (\`.vscode/mcp.json\`)
 
 \`\`\`json
 {
@@ -270,7 +283,7 @@ Connect any MCP client over Server-Sent Events directly to the hosted engine —
 }
 \`\`\`
 
-### 4.7 Remote URL vs. Stdio Subprocess
+### 4.8 Remote URL vs. Stdio Subprocess
 
 | Transport | Best for | Trade-off |
 | :--- | :--- | :--- |

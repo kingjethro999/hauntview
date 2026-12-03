@@ -15,6 +15,7 @@ Local-first website resilience, accessibility, failure-mode and visual regressio
 ```bash
 pnpm dev            # Next.js dev server on 127.0.0.1:3000
 pnpm build          # build CLI bundle + next build
+pnpm package:cli    # package GitHub Release tar.gz/zip + SHA256SUMS.txt
 pnpm mcp            # MCP server (stdio) for Kiro
 pnpm typecheck      # tsc --noEmit
 pnpm lint           # eslint
@@ -37,7 +38,9 @@ pnpm browsers:install  # install Chromium/Firefox/WebKit
 - `src/mcp/` — MCP server (stdio/SSE)
 - `src/reports/` — HTML / Markdown / Zip export pipeline
 - `src/types/` — Zod contracts, `CanonicalFinding`, finding-utils
-- `app/` — Next.js "Victorian Parlour" web UI + `/api/test` route
+- `app/` — Next.js "Victorian Parlour" web UI + `/api/test`, `/install`, `/install.sh`, `/install.ps1` routes
+- `install.sh` / `install.ps1` — Official cross-platform CLI installers (pull from GitHub Releases)
+- `skills/hauntview/` — Installable AI Agent Skill (`npx skills add kingjethro999/hauntview`)
 - `power/` — Kiro Power packaging (plugin.json, skills)
 - `docs/` — ARCHITECTURE.md, CLI.md, CONCURRENCY.md, CONTRACTS.md, DEMO_SCRIPT.md, DEVPOST_STORY.md
 

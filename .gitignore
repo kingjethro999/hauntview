@@ -42,6 +42,7 @@ PHASE_*
 
 # hauntview generated reports & screenshots
 .hauntview/
+release-artifacts/
 test-results/
 playwright-report/
 usage.txt

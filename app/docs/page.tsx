@@ -106,11 +106,11 @@ export default function ScrollPage() {
               </a>
               <a
                 className="hv-btn hv-btn--ghost"
-                href="https://www.npmjs.com/package/hauntview"
+                href="https://github.com/kingjethro999/hauntview/releases"
                 target="_blank"
                 rel="noopener noreferrer"
               >
-                npm <span aria-hidden="true">↗</span>
+                Releases <span aria-hidden="true">↗</span>
                 <span className="sr-only">(opens in a new tab)</span>
               </a>
             </div>

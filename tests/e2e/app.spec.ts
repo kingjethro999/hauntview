@@ -334,7 +334,7 @@ test.describe('Scroll — the docs', () => {
       .click();
     await expect(page.getByRole('button', { name: /Copied\s+bash snippet/ }).first()).toBeVisible();
     const text = await page.evaluate(() => navigator.clipboard.readText());
-    expect(text).toContain('npm install -g hauntview');
+    expect(text).toContain('https://hauntview.onrender.com/install.sh');
   });
 });
 

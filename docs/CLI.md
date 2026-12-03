@@ -6,19 +6,70 @@ HauntView provides an official, zero-dependency command-line interface (`haunt` 
 
 ## 1. Installation
 
-### Global Install via npm
+Official HauntView CLI releases are distributed via [GitHub Releases](https://github.com/kingjethro999/hauntview/releases) and served directly from `https://hauntview.onrender.com/install`.
+
+> **Note:** Do not install via `npm install -g hauntview` — the legacy npm package is frozen at `v0.1.9` and is no longer updated.
+
+### macOS / Linux / WSL
 
 ```bash
-npm install -g hauntview
+curl -fsSL https://hauntview.onrender.com/install.sh | sh
 ```
 
-### Direct Execution via npx
+### Windows (PowerShell)
+
+```powershell
+irm https://hauntview.onrender.com/install.ps1 | iex
+```
+
+### Smart Auto-Detecting Endpoint
+
+`/install` inspects the `User-Agent` (or `?shell=ps1` / `?shell=sh`) and serves `install.ps1` to PowerShell or `install.sh` to Unix shells:
 
 ```bash
-npx hauntview https://example.com
+# Unix / macOS / WSL
+curl -fsSL https://hauntview.onrender.com/install | sh
 ```
 
-**Prerequisites:** Node.js 22 LTS or newer.
+```powershell
+# Windows PowerShell
+irm https://hauntview.onrender.com/install | iex
+```
+
+### Installer Options & Version Pinning
+
+```bash
+# Pin a specific release tag
+HAUNTVIEW_VERSION=v0.3.2 curl -fsSL https://hauntview.onrender.com/install.sh | sh
+
+# Skip automatic Chromium download (useful in custom CI images)
+SKIP_PLAYWRIGHT_INSTALL=1 curl -fsSL https://hauntview.onrender.com/install.sh | sh
+
+# Custom install or shim locations
+HAUNTVIEW_INSTALL_DIR="$HOME/.hauntview/cli" HAUNTVIEW_BIN_DIR="$HOME/.local/bin" \
+  curl -fsSL https://hauntview.onrender.com/install.sh | sh
+```
+
+On Windows PowerShell:
+
+```powershell
+$env:HAUNTVIEW_VERSION = "v0.3.2"; irm https://hauntview.onrender.com/install.ps1 | iex
+```
+
+### AI Agent Skill Installation
+
+Install the HauntView skill into Kiro, Claude Code, Cursor, Codex, Antigravity, Windsurf, or any compatible AI agent:
+
+```bash
+npx skills add kingjethro999/hauntview
+```
+
+### Uninstall
+
+- **macOS / Linux / WSL:** `rm -rf ~/.hauntview/cli ~/.local/bin/haunt ~/.local/bin/hauntview`
+- **Windows (PowerShell):** `Remove-Item -Recurse -Force "$env:LOCALAPPDATA\HauntView"`
+
+**Prerequisites:** Node.js 22.12 LTS or newer.
 
 ---
 
@@ -31,6 +82,7 @@ npx hauntview https://example.com
 | `haunt setup --show`  | Display current saved configuration and file path                      |
 | `haunt setup --reset` | Reset configuration to factory defaults                                |
 | `haunt doctor`        | System diagnostics: Node version, browsers, hardware capability        |
+| `haunt self-update`   | Update CLI to the latest GitHub Release (aliases: `update`, `upgrade`) |
 | `haunt --help`        | Display CLI help and flag reference                                    |
 | `haunt --version`     | Display current HauntView version                                      |
 
@@ -229,7 +281,7 @@ System Capability:
 
 On its first run, `haunt` checks for the presence of Playwright browsers (Chromium, Firefox, WebKit). If missing, it downloads them automatically. The download takes 1–3 minutes depending on network bandwidth (~150–300 MB per browser engine).
 
-A best-effort `postinstall` script also attempts this download during `npm install -g hauntview`, but is safely wrapped in `try/catch` so it will never fail global npm installs in locked-down or `--ignore-scripts` environments.
+The official `install.sh` / `install.ps1` installers also attempt to install Chromium automatically (best-effort; pass `SKIP_PLAYWRIGHT_INSTALL=1` to defer it to first run).
 
 ### Linux System Dependencies
 

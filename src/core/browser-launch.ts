@@ -21,27 +21,31 @@ export async function getChromiumLaunchOptions(): Promise<BrowserLaunchConfig> {
   const isCI = process.env.CI === 'true';
 
   if ((isRender || isCI) && process.platform === 'linux') {
-    // Dynamically import to avoid loading the binary in dev where it's unneeded.
-    const { default: sparticuzChromium } = await import('@sparticuz/chromium');
+    try {
+      // Dynamically import to avoid loading the binary in dev where it's unneeded.
+      const { default: sparticuzChromium } = await import('@sparticuz/chromium');
 
-    sparticuzChromium.setGraphicsMode = false;
+      sparticuzChromium.setGraphicsMode = false;
 
-    const executablePath = await sparticuzChromium.executablePath();
-    const args = [
-      ...sparticuzChromium.args,
-      '--headless=new',
-      '--no-sandbox',
-      '--disable-setuid-sandbox',
-      '--disable-dev-shm-usage',
-      '--disable-gpu',
-      '--single-process',
-      '--no-zygote',
-    ];
+      const executablePath = await sparticuzChromium.executablePath();
+      const args = [
+        ...sparticuzChromium.args,
+        '--headless=new',
+        '--no-sandbox',
+        '--disable-setuid-sandbox',
+        '--disable-dev-shm-usage',
+        '--disable-gpu',
+        '--single-process',
+        '--no-zygote',
+      ];
 
-    return {
-      executablePath,
-      args,
-    };
+      return {
+        executablePath,
+        args,
+      };
+    } catch {
+      // Standalone CLI installs omit @sparticuz/chromium; fall back to Playwright's bundled browser.
+    }
   }
 
   // Local development: standard Playwright flags

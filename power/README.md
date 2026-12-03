@@ -29,14 +29,25 @@ Add the server entry to `.kiro/settings/mcp.json`:
 
 ### Method 3: Official CLI (`haunt`)
 
-Install globally via npm and run tests directly in your terminal or CI/CD pipelines:
+Install from GitHub Releases via the hosted installer and run tests directly in your terminal or CI/CD pipelines:
 
 ```bash
-npm install -g hauntview
+# macOS / Linux / WSL
+curl -fsSL https://hauntview.onrender.com/install.sh | sh
+
+# Windows (PowerShell)
+# irm https://hauntview.onrender.com/install.ps1 | iex
+
 haunt http://localhost:3000
 ```
 
-### Method 4: Local Web Dashboard
+### Method 4: Install as an AI Agent Skill (`npx skills`)
+
+```bash
+npx skills add kingjethro999/hauntview
+```
+
+### Method 5: Local Web Dashboard
 
 Run the web dashboard locally:
 

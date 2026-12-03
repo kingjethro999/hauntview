@@ -4,7 +4,7 @@
 import { Command } from "commander";
 
 // src/version.ts
-var VERSION = "0.3.1";
+var VERSION = "0.3.2";
 
 // src/cli/runner.ts
 import * as fs8 from "fs";
@@ -19,23 +19,26 @@ async function getChromiumLaunchOptions() {
   const isRender = process.env.RENDER === "true";
   const isCI = process.env.CI === "true";
   if ((isRender || isCI) && process.platform === "linux") {
-    const { default: sparticuzChromium } = await import("@sparticuz/chromium");
-    sparticuzChromium.setGraphicsMode = false;
-    const executablePath = await sparticuzChromium.executablePath();
-    const args = [
-      ...sparticuzChromium.args,
-      "--headless=new",
-      "--no-sandbox",
-      "--disable-setuid-sandbox",
-      "--disable-dev-shm-usage",
-      "--disable-gpu",
-      "--single-process",
-      "--no-zygote"
-    ];
-    return {
-      executablePath,
-      args
-    };
+    try {
+      const { default: sparticuzChromium } = await import("@sparticuz/chromium");
+      sparticuzChromium.setGraphicsMode = false;
+      const executablePath = await sparticuzChromium.executablePath();
+      const args = [
+        ...sparticuzChromium.args,
+        "--headless=new",
+        "--no-sandbox",
+        "--disable-setuid-sandbox",
+        "--disable-dev-shm-usage",
+        "--disable-gpu",
+        "--single-process",
+        "--no-zygote"
+      ];
+      return {
+        executablePath,
+        args
+      };
+    } catch {
+    }
   }
   return {
     executablePath: void 0,
@@ -10250,57 +10253,111 @@ ${glyphs.warn} Some browsers are missing. Run \`haunt <url>\` to trigger first-r
 
 // src/cli/self-update.ts
 import { execSync as execSync2, spawnSync } from "node:child_process";
-function detectPackageManager() {
-  for (const pm of ["npm", "pnpm", "yarn"]) {
-    const result = spawnSync(pm, ["--version"], { encoding: "utf8" });
-    if (result.status === 0) return pm;
+var GITHUB_REPO = process.env.HAUNTVIEW_REPO || "kingjethro999/hauntview";
+var HOSTED_INSTALL_BASE = "https://hauntview.onrender.com";
+var RAW_INSTALL_BASE = `https://raw.githubusercontent.com/${GITHUB_REPO}/main`;
+function compareSemver(a, b) {
+  const pa = a.replace(/^v/, "").split(".").map((n) => Number.parseInt(n, 10) || 0);
+  const pb = b.replace(/^v/, "").split(".").map((n) => Number.parseInt(n, 10) || 0);
+  const len = Math.max(pa.length, pb.length, 3);
+  for (let i = 0; i < len; i++) {
+    const da = pa[i] ?? 0;
+    const db = pb[i] ?? 0;
+    if (da !== db) return da > db ? 1 : -1;
   }
-  return "npm";
+  return 0;
 }
-function fetchLatestVersion() {
+async function fetchLatestGitHubVersion(repo = GITHUB_REPO) {
   try {
-    const raw = execSync2("npm view hauntview version", {
-      encoding: "utf8",
-      timeout: 1e4,
-      stdio: ["ignore", "pipe", "ignore"]
+    const res = await fetch(`https://github.com/${repo}/releases/latest`, {
+      method: "HEAD",
+      redirect: "follow",
+      signal: AbortSignal.timeout(1e4),
+      headers: { "User-Agent": `hauntview-cli/${VERSION}` }
     });
-    return raw.trim();
+    const match = /\/releases\/tag\/v?([^/?#]+)/.exec(res.url);
+    if (match?.[1]) {
+      return match[1].trim();
+    }
+  } catch {
+  }
+  try {
+    const res = await fetch(`https://api.github.com/repos/${repo}/releases/latest`, {
+      signal: AbortSignal.timeout(1e4),
+      headers: {
+        Accept: "application/vnd.github+json",
+        "User-Agent": `hauntview-cli/${VERSION}`
+      }
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    if (data.tag_name) {
+      return data.tag_name.trim().replace(/^v/, "");
+    }
   } catch {
     return null;
   }
+  return null;
 }
-function runSelfUpdate() {
+async function runSelfUpdate() {
   console.log(`
 \u{1F47B} HauntView self-update`);
-  console.log(`   Current version: ${VERSION}`);
-  process.stdout.write("   Checking npm registry...");
-  const latest = fetchLatestVersion();
+  console.log(`   Current version: v${VERSION}`);
+  process.stdout.write(`   Checking GitHub Releases (${GITHUB_REPO})...`);
+  const latest = await fetchLatestGitHubVersion(GITHUB_REPO);
   if (latest === null) {
-    console.log(" (registry unreachable)\n");
+    console.log(" (unreachable)\n");
     console.warn(
-      "\u2717 Could not reach the npm registry. Check your internet connection and try again."
+      "\u2717 Could not reach GitHub Releases. Check your internet connection and try again."
     );
     process.exit(1);
   }
-  console.log(` latest is ${latest}`);
-  if (latest === VERSION) {
+  console.log(` latest is v${latest}`);
+  if (compareSemver(latest, VERSION) <= 0) {
     console.log("\n\u2713 You are already on the latest version. Nothing to do.\n");
     return;
   }
-  const pm = detectPackageManager();
-  const installCmd = pm === "yarn" ? "yarn global add hauntview@latest" : `${pm} install -g hauntview@latest`;
+  const targetTag = `v${latest}`;
+  const isWin = process.platform === "win32";
   console.log(`
-   Updating ${VERSION} \u2192 ${latest} using ${pm}...`);
-  console.log(`   Running: ${installCmd}
+   Updating v${VERSION} \u2192 ${targetTag}...
 `);
+  const env = {
+    ...process.env,
+    HAUNTVIEW_VERSION: targetTag,
+    HAUNTVIEW_REPO: GITHUB_REPO
+  };
+  if (isWin) {
+    const psCmd = `try { irm ${HOSTED_INSTALL_BASE}/install.ps1 | iex } catch { irm ${RAW_INSTALL_BASE}/install.ps1 | iex }`;
+    const shell = spawnSync("pwsh", ["-NoProfile", "-Command", psCmd], {
+      stdio: "inherit",
+      env
+    });
+    if (shell.error) {
+      const winPs = spawnSync("powershell", ["-NoProfile", "-Command", psCmd], {
+        stdio: "inherit",
+        env
+      });
+      if (winPs.status !== 0) {
+        console.error("\n\u2717 Update failed. Run manually in PowerShell:");
+        console.error(`     irm ${HOSTED_INSTALL_BASE}/install.ps1 | iex
+`);
+        process.exit(1);
+      }
+    } else if (shell.status !== 0) {
+      console.error("\n\u2717 Update failed. Run manually in PowerShell:");
+      console.error(`     irm ${HOSTED_INSTALL_BASE}/install.ps1 | iex
+`);
+      process.exit(1);
+    }
+    return;
+  }
+  const shCmd = `(curl -fsSL ${HOSTED_INSTALL_BASE}/install.sh || curl -fsSL ${RAW_INSTALL_BASE}/install.sh) | sh`;
   try {
-    execSync2(installCmd, { stdio: "inherit" });
-    console.log(`
-\u2713 HauntView updated to ${latest}. Run 'haunt --version' to confirm.
-`);
+    execSync2(shCmd, { stdio: "inherit", env });
   } catch {
-    console.error("\n\u2717 Update failed. You may need to run with elevated privileges:");
-    console.error(`     sudo ${installCmd}
+    console.error("\n\u2717 Update failed. Run manually:");
+    console.error(`     curl -fsSL ${HOSTED_INSTALL_BASE}/install.sh | sh
 `);
     process.exit(1);
   }
@@ -10441,7 +10498,7 @@ program.argument("[url]", "Target website URL to test (e.g. http://localhost:300
     return;
   }
   if (url === "self-update" || url === "update" || url === "upgrade") {
-    runSelfUpdate();
+    await runSelfUpdate();
     return;
   }
   if (url === "doctor") {
@@ -10469,8 +10526,8 @@ program.command("doctor").description(
 ).action(() => {
   runDoctor();
 });
-program.command("self-update").alias("update").alias("upgrade").description("Update HauntView to the latest version published on npm").action(() => {
-  runSelfUpdate();
+program.command("self-update").alias("update").alias("upgrade").description("Update HauntView to the latest GitHub Release").action(async () => {
+  await runSelfUpdate();
 });
 program.parseAsync(process.argv).catch((err) => {
   console.error(`

@@ -8,5 +8,6 @@ public
 .husky
 .git
 .hauntview
+release-artifacts
 test-results
 playwright-report

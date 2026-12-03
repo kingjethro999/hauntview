@@ -1,6 +1,6 @@
 {
   "name": "hauntview",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "type": "module",
   "description": "Local-first website resilience, accessibility, failure-mode and visual regression testing with Playwright and MCP.",
   "bin": {
@@ -30,6 +30,7 @@
     "dev": "next dev --hostname 127.0.0.1",
     "postinstall": "node scripts/postinstall.mjs",
     "build:cli": "node scripts/build-cli.mjs",
+    "package:cli": "node scripts/package-cli-release.mjs",
     "build": "node scripts/build-cli.mjs && next build",
     "start": "next start --hostname 0.0.0.0",
     "lint": "eslint .",

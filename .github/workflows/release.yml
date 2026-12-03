@@ -1,0 +1,131 @@
+name: Release CLI
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag override (defaults to VERSION file, e.g. v0.3.2)'
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v3
+        with:
+          version: 9
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
+          cache: 'pnpm'
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Verify version consistency
+        run: pnpm version:check
+
+      - name: Resolve and validate release tag
+        id: meta
+        run: |
+          FILE_VERSION="$(tr -d '[:space:]' < VERSION)"
+          if [ "${{ github.event_name }}" = "push" ]; then
+            TAG="${GITHUB_REF_NAME}"
+            if [ "${TAG}" != "${FILE_VERSION}" ]; then
+              echo "Tag ${TAG} does not match VERSION (${FILE_VERSION})" >&2
+              exit 1
+            fi
+          else
+            TAG="${{ github.event.inputs.tag }}"
+            if [ -z "${TAG}" ]; then
+              TAG="${FILE_VERSION}"
+            fi
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+
+      - name: Typecheck & unit tests
+        run: |
+          pnpm typecheck
+          pnpm test
+
+      - name: Package CLI release artifacts
+        run: pnpm package:cli
+
+      - name: Smoke-test packaged CLI tarball
+        run: |
+          TAG="${{ steps.meta.outputs.tag }}"
+          EXPECTED_VER="${{ steps.meta.outputs.version }}"
+          TMP_DIR="$(mktemp -d)"
+          tar -xzf "release-artifacts/hauntview-cli-${TAG}.tar.gz" -C "$TMP_DIR"
+          (cd "$TMP_DIR/hauntview-cli" && npm install --omit=dev --no-audit --no-fund)
+          ACTUAL_VER="$(node "$TMP_DIR/hauntview-cli/dist/cli.js" --version | tr -d '[:space:]')"
+          echo "Packaged CLI reported version: ${ACTUAL_VER}"
+          if [ "${ACTUAL_VER}" != "${EXPECTED_VER}" ]; then
+            echo "Expected ${EXPECTED_VER}, got ${ACTUAL_VER}" >&2
+            exit 1
+          fi
+          rm -rf "$TMP_DIR"
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ steps.meta.outputs.tag }}"
+          NOTES_FILE="$(mktemp)"
+          sed 's/^          //' > "$NOTES_FILE" <<EOF
+          ## Install HauntView CLI (${TAG})
+
+          **macOS / Linux / WSL:**
+          \`\`\`sh
+          curl -fsSL https://hauntview.onrender.com/install.sh | sh
+          \`\`\`
+
+          **Windows (PowerShell):**
+          \`\`\`powershell
+          irm https://hauntview.onrender.com/install.ps1 | iex
+          \`\`\`
+
+          **Install the AI Agent Skill (Kiro, Claude Code, Cursor, Codex, Antigravity, etc.):**
+          \`\`\`sh
+          npx skills add kingjethro999/hauntview
+          \`\`\`
+
+          > **Note:** Official HauntView CLI releases are distributed via GitHub Releases and \`hauntview.onrender.com/install\`. The legacy npm package is frozen at \`v0.1.9\`.
+
+          ---
+          EOF
+
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" \
+              "release-artifacts/hauntview-cli-${TAG}.tar.gz" \
+              "release-artifacts/hauntview-cli-${TAG}.zip" \
+              "release-artifacts/install.sh" \
+              "release-artifacts/install.ps1" \
+              "release-artifacts/SHA256SUMS.txt" \
+              --clobber
+          else
+            gh release create "${TAG}" \
+              "release-artifacts/hauntview-cli-${TAG}.tar.gz" \
+              "release-artifacts/hauntview-cli-${TAG}.zip" \
+              "release-artifacts/install.sh" \
+              "release-artifacts/install.ps1" \
+              "release-artifacts/SHA256SUMS.txt" \
+              --title "HauntView ${TAG}" \
+              --notes-file "$NOTES_FILE" \
+              --generate-notes
+          fi
+          rm -f "$NOTES_FILE"
