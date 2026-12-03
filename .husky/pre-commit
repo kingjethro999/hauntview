@@ -31,4 +31,4 @@ node scripts/check-version.mjs || exit 1
 node scripts/build-cli.mjs || exit 1
 
 # 6. Stage updated carriers and built CLI so the bump lands in the same commit
-git add VERSION package.json power/plugin.json src/version.ts dist/cli.js
+git add VERSION package.json plugin.json power/plugin.json src/version.ts dist/cli.js

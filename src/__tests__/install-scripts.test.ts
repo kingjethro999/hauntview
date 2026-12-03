@@ -102,4 +102,23 @@ describe('HauntView Agent Skill package (npx skills add)', () => {
       fs.existsSync(path.join(ROOT, 'skills', 'hauntview', 'references', 'cli-and-mcp.md'))
     ).toBe(true);
   });
+
+  test('root plugin.json and mcp.json are valid Agent Plugins / Kiro Power manifests', () => {
+    const pluginPath = path.join(ROOT, 'plugin.json');
+    const mcpPath = path.join(ROOT, 'mcp.json');
+    expect(fs.existsSync(pluginPath)).toBe(true);
+    expect(fs.existsSync(mcpPath)).toBe(true);
+
+    const plugin = JSON.parse(fs.readFileSync(pluginPath, 'utf8'));
+    expect(plugin.$schema).toBe('https://agent-plugins.org/schemas/1.0.0/plugin.schema.json');
+    expect(plugin.name).toBe('hauntview');
+    expect(Array.isArray(plugin.keywords)).toBe(true);
+
+    const mcp = JSON.parse(fs.readFileSync(mcpPath, 'utf8'));
+    expect(mcp.$schema).toBe('https://agent-plugins.org/schemas/1.0.0/mcp.schema.json');
+    expect(mcp.mcpServers.hauntview).toEqual({
+      type: 'streamable-http',
+      url: 'https://hauntview.onrender.com/api/mcp',
+    });
+  });
 });

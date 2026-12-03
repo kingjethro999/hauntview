@@ -130,13 +130,17 @@ export function syncVersionToCarriers(newVersion, root = ROOT_DIR) {
     }
   }
 
-  // 3. power/plugin.json
-  const pluginJsonPath = path.join(root, 'power', 'plugin.json');
-  if (fs.existsSync(pluginJsonPath)) {
-    const plugin = JSON.parse(fs.readFileSync(pluginJsonPath, 'utf8'));
-    plugin.version = newVersion;
-    fs.writeFileSync(pluginJsonPath, `${JSON.stringify(plugin, null, 2)}\n`, 'utf8');
-    updatedFiles.push(path.relative(root, pluginJsonPath));
+  // 3. plugin.json (root) and power/plugin.json
+  for (const pluginJsonPath of [
+    path.join(root, 'plugin.json'),
+    path.join(root, 'power', 'plugin.json'),
+  ]) {
+    if (fs.existsSync(pluginJsonPath)) {
+      const plugin = JSON.parse(fs.readFileSync(pluginJsonPath, 'utf8'));
+      plugin.version = newVersion;
+      fs.writeFileSync(pluginJsonPath, `${JSON.stringify(plugin, null, 2)}\n`, 'utf8');
+      updatedFiles.push(path.relative(root, pluginJsonPath));
+    }
   }
 
   // 4. src/version.ts

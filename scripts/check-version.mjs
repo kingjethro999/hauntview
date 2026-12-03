@@ -48,18 +48,22 @@ export function checkVersion(root = ROOT_DIR) {
     }
   }
 
-  // 2. Check power/plugin.json
-  const pluginPath = path.join(root, 'power', 'plugin.json');
-  if (fs.existsSync(pluginPath)) {
-    try {
-      const plugin = JSON.parse(fs.readFileSync(pluginPath, 'utf8'));
-      if (plugin.version !== expectedSemver) {
-        errors.push(
-          `power/plugin.json has version "${plugin.version}", expected "${expectedSemver}"`
-        );
+  // 2. Check plugin.json (root) and power/plugin.json
+  for (const pluginPath of [
+    path.join(root, 'plugin.json'),
+    path.join(root, 'power', 'plugin.json'),
+  ]) {
+    if (fs.existsSync(pluginPath)) {
+      try {
+        const plugin = JSON.parse(fs.readFileSync(pluginPath, 'utf8'));
+        if (plugin.version !== expectedSemver) {
+          errors.push(
+            `${path.relative(root, pluginPath)} has version "${plugin.version}", expected "${expectedSemver}"`
+          );
+        }
+      } catch (err) {
+        errors.push(`Could not parse JSON at ${path.relative(root, pluginPath)}: ${err.message}`);
       }
-    } catch (err) {
-      errors.push(`Could not parse JSON at power/plugin.json: ${err.message}`);
     }
   }
 

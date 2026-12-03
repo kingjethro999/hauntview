@@ -1,14 +1,9 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
   "mcpServers": {
-    "haunt": {
-      "type": "stdio",
-      "command": "npx",
-      "args": ["tsx", "src/mcp/server.ts"],
-      "env": {
-        "HAUNT_API_URL": "https://hauntview.onrender.com",
-        "HAUNT_DATA_DIR": ".hauntview/data"
-      }
+    "hauntview": {
+      "type": "streamable-http",
+      "url": "https://hauntview.onrender.com/api/mcp"
     }
   }
 }

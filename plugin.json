@@ -1,0 +1,32 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "hauntview",
+  "version": "0.3.4",
+  "description": "Rehearse failure conditions against a website (mobile layout, blocked images and fonts, no JavaScript, offline, broken links, accessibility, security headers) and read evidence-backed findings across 29 testing profiles.",
+  "author": {
+    "name": "HauntView",
+    "url": "https://github.com/kingjethro999/hauntview"
+  },
+  "keywords": [
+    "website testing",
+    "responsive",
+    "mobile layout",
+    "layout overflow",
+    "broken images",
+    "font fallback",
+    "javascript disabled",
+    "offline",
+    "console errors",
+    "broken links",
+    "accessibility check",
+    "reduced motion",
+    "website resilience",
+    "visual comparison",
+    "security headers",
+    "haunt",
+    "hauntview"
+  ],
+  "homepage": "https://hauntview.onrender.com",
+  "repository": "https://github.com/kingjethro999/hauntview",
+  "license": "MIT"
+}
