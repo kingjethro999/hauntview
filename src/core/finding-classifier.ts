@@ -254,18 +254,101 @@ export class FindingClassifier {
 
       // Security rules
       {
-        pattern: /mixed.{0,30}content|http.{0,30}https|insecure/i,
+        pattern: /mixed.{0,30}content|http.{0,30}https|insecure.{0,20}resource/i,
         category: 'security',
-        severity: 'error',
-        canonical: 'Mixed content (HTTP/HTTPS) detected',
+        severity: 'warning',
+        canonical: 'Mixed content (HTTP resources on HTTPS page) detected',
+      },
+      {
+        pattern: /content-security-policy|x-frame-options|strict-transport-security|weak csp/i,
+        category: 'security',
+        severity: 'warning',
+        canonical: 'Missing or weak HTTP security header detected',
+      },
+      {
+        pattern:
+          /x-content-type-options|referrer-policy|permissions-policy|cross-origin-opener-policy|reverse tabnabbing/i,
+        category: 'security',
+        severity: 'info',
+        canonical: 'Recommended HTTP security hardening header or attribute missing',
+      },
+      {
+        pattern: /set-cookie|httponly|samesite|insecure cookie/i,
+        category: 'security',
+        severity: 'warning',
+        canonical: 'Cookie missing protective security attributes',
       },
 
-      // Responsive design rules
+      // Resilience rules
+      {
+        pattern: /same-origin link returned (404|410|5\d\d)|broken link|server error 5\d\d/i,
+        category: 'resilience',
+        severity: 'warning',
+        canonical: 'Broken same-origin link detected',
+      },
+      {
+        pattern: /service worker|offline fallback/i,
+        category: 'resilience',
+        severity: 'info',
+        canonical: 'Offline / service worker fallback missing',
+      },
+      {
+        pattern: /web fonts? blocked|font fallback|fout|foit/i,
+        category: 'resilience',
+        severity: 'warning',
+        canonical: 'Web font failure caused fallback layout shift',
+      },
+      {
+        pattern: /javascript disabled|noscript|blank content without js/i,
+        category: 'resilience',
+        severity: 'warning',
+        canonical: 'Page lacks meaningful fallback when JavaScript is disabled',
+      },
+      {
+        pattern: /validation feedback|empty form|form submission/i,
+        category: 'resilience',
+        severity: 'warning',
+        canonical: 'Form lacks visible validation feedback on empty submission',
+      },
+
+      // Accessibility motion & keyboard rules
+      {
+        pattern: /prefers-reduced-motion|reduced motion/i,
+        category: 'accessibility',
+        severity: 'warning',
+        canonical: 'Animations remain active under prefers-reduced-motion',
+      },
+      {
+        pattern: /focus trap|keyboard focus|missing focus outline|positive tabindex/i,
+        category: 'accessibility',
+        severity: 'warning',
+        canonical: 'Keyboard navigation or focus visibility issue detected',
+      },
+
+      // Responsive & i18n rules
+      {
+        pattern: /touch target|tap target/i,
+        category: 'responsive',
+        severity: 'warning',
+        canonical: 'Interactive element touch target smaller than recommended minimum',
+      },
+      {
+        pattern: /horizontal overflow|scrollWidth/i,
+        category: 'responsive',
+        severity: 'warning',
+        canonical: 'Horizontal layout overflow detected',
+      },
       {
         pattern: /text.{0,30}small|font.{0,30}size|readability/i,
         category: 'responsive',
         severity: 'warning',
         canonical: 'Text size may be too small for readability',
+      },
+      {
+        pattern: /dir="rtl"|rtl layout|cjk|devanagari|mixed script/i,
+        category: 'i18n',
+        severity: 'warning',
+        canonical: 'Internationalization layout or script rendering issue detected',
       },
     ];
   }
