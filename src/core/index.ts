@@ -16,3 +16,5 @@ export type {
   SuppressionResult,
   SuppressionRule,
 } from './suppression-engine';
+export { loadProjectConfig, PROJECT_CONFIG_FILENAMES, ProjectConfigSchema } from './project-config';
+export type { LoadedProjectConfig, ProjectConfig } from './project-config';
