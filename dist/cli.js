@@ -4,7 +4,7 @@
 import { Command } from "commander";
 
 // src/version.ts
-var VERSION = "0.7.0";
+var VERSION = "0.7.1";
 
 // src/cli/runner.ts
 import * as fs10 from "fs";
@@ -3129,6 +3129,25 @@ var ZipReportGenerator = class {
   }
 };
 
+// src/reports/json-generator.ts
+var JSONReportGenerator = class {
+  async generate(report, options) {
+    const payload = options.includeScreenshots === false ? {
+      ...report,
+      profileResults: report.profileResults.map((pr) => ({
+        ...pr,
+        screenshots: []
+      }))
+    } : report;
+    return {
+      format: "json",
+      content: JSON.stringify(payload, null, 2),
+      filename: `hauntview-report-${report.id}.json`,
+      mimeType: "application/json"
+    };
+  }
+};
+
 // src/reports/factory.ts
 var ReportFactory = class {
   static createGenerator(format) {
@@ -3138,6 +3157,8 @@ var ReportFactory = class {
       case "markdown":
       case "md":
         return new MarkdownReportGenerator();
+      case "json":
+        return new JSONReportGenerator();
       case "zip":
       case "bundle":
         return new ZipReportGenerator();

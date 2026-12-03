@@ -6,6 +6,7 @@ import { ReportGenerator } from './types';
 import { HTMLReportGenerator } from './html-generator';
 import { MarkdownReportGenerator } from './markdown-generator';
 import { ZipReportGenerator } from './zip-generator';
+import { JSONReportGenerator } from './json-generator';
 
 export class ReportFactory {
   static createGenerator(format: string): ReportGenerator {
@@ -15,6 +16,8 @@ export class ReportFactory {
       case 'markdown':
       case 'md':
         return new MarkdownReportGenerator();
+      case 'json':
+        return new JSONReportGenerator();
       case 'zip':
       case 'bundle':
         return new ZipReportGenerator();
