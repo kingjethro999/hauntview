@@ -24,6 +24,7 @@ interface PooledPage {
 export class BrowserPool {
   private browsers: Map<string, PooledBrowser> = new Map();
   private pagePool: PooledPage[] = [];
+  private pendingCloses: Set<Promise<void>> = new Set();
   private config: Required<Omit<BrowserPoolConfig, 'launchOptions'>> & {
     launchOptions?: Record<string, unknown>;
   };
@@ -125,17 +126,29 @@ export class BrowserPool {
       const [pooledPage] = this.pagePool.splice(pooledPageIndex, 1);
       pooledPage.inUse = false;
 
-      // Close page and context asynchronously to free browser memory
-      Promise.all([
+      // Close page and context asynchronously and track settlement so closeAll() never races
+      const closeTask = Promise.all([
         !page.isClosed() ? page.close().catch(() => {}) : Promise.resolve(),
         pooledPage.context.close().catch(() => {}),
-      ]).finally(() => {
-        for (const pooledBrowser of this.browsers.values()) {
-          pooledBrowser.pages = pooledBrowser.pages.filter((p) => p !== page);
-          pooledBrowser.activePages.delete(page);
-        }
-      });
+      ])
+        .then(() => undefined)
+        .finally(() => {
+          this.pendingCloses.delete(closeTask);
+          for (const pooledBrowser of this.browsers.values()) {
+            pooledBrowser.pages = pooledBrowser.pages.filter((p) => p !== page);
+            pooledBrowser.activePages.delete(page);
+          }
+        });
+      this.pendingCloses.add(closeTask);
     }
+  }
+
+  /**
+   * Await all in-flight asynchronous page/context closures.
+   */
+  async flushPendingCloses(): Promise<void> {
+    if (this.pendingCloses.size === 0) return;
+    await Promise.allSettled(Array.from(this.pendingCloses));
   }
 
   /**
@@ -201,6 +214,8 @@ export class BrowserPool {
     if (this.cleanupInterval) {
       clearInterval(this.cleanupInterval);
     }
+
+    await this.flushPendingCloses();
 
     // Close all pages
     for (const pooledPage of this.pagePool) {

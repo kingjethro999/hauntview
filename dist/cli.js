@@ -4,7 +4,7 @@
 import { Command } from "commander";
 
 // src/version.ts
-var VERSION = "0.4.3";
+var VERSION = "0.4.4";
 
 // src/cli/runner.ts
 import * as fs8 from "fs";
@@ -497,6 +497,7 @@ var BrowserPool = class {
   constructor(config = {}) {
     this.browsers = /* @__PURE__ */ new Map();
     this.pagePool = [];
+    this.pendingCloses = /* @__PURE__ */ new Set();
     this.cleanupInterval = null;
     this.config = {
       maxBrowsers: config.maxBrowsers ?? 6,
@@ -572,18 +573,27 @@ var BrowserPool = class {
     if (pooledPageIndex !== -1) {
       const [pooledPage] = this.pagePool.splice(pooledPageIndex, 1);
       pooledPage.inUse = false;
-      Promise.all([
+      const closeTask = Promise.all([
         !page.isClosed() ? page.close().catch(() => {
         }) : Promise.resolve(),
         pooledPage.context.close().catch(() => {
         })
-      ]).finally(() => {
+      ]).then(() => void 0).finally(() => {
+        this.pendingCloses.delete(closeTask);
         for (const pooledBrowser of this.browsers.values()) {
           pooledBrowser.pages = pooledBrowser.pages.filter((p) => p !== page);
           pooledBrowser.activePages.delete(page);
         }
       });
+      this.pendingCloses.add(closeTask);
     }
+  }
+  /**
+   * Await all in-flight asynchronous page/context closures.
+   */
+  async flushPendingCloses() {
+    if (this.pendingCloses.size === 0) return;
+    await Promise.allSettled(Array.from(this.pendingCloses));
   }
   /**
    * Register a browser instance
@@ -637,6 +647,7 @@ var BrowserPool = class {
     if (this.cleanupInterval) {
       clearInterval(this.cleanupInterval);
     }
+    await this.flushPendingCloses();
     for (const pooledPage of this.pagePool) {
       try {
         await pooledPage.context.close();
