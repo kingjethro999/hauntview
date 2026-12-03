@@ -4,6 +4,8 @@
  */
 
 import type { Evidence } from './contracts';
+import type { SuppressionRule } from '../core/suppression-engine';
+import type { DiffResult } from '../core/visual-diff';
 
 /**
  * Profile execution environment context
@@ -80,6 +82,7 @@ export interface ProfileResult {
   duration: number;
   findings: Finding[];
   screenshots: ScreenshotMetadata[];
+  visualDiff?: DiffResult;
   error?: {
     message: string;
     stack?: string;
@@ -189,9 +192,14 @@ export interface TestExecutionOptions {
   includeScreenshots?: boolean;
   strictMode?: boolean;
   timeout?: number;
+  retries?: number;
+  retryDelayMs?: number;
   headless?: boolean;
   concurrency?: boolean;
   concurrencyAmount?: number;
+  signal?: AbortSignal;
+  computeVisualDiffs?: boolean;
+  suppressions?: SuppressionRule[];
   onProgress?: (update: TestProgressUpdate) => void;
 }
 

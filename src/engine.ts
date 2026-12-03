@@ -195,6 +195,9 @@ export class HauntViewEngine {
     if (!resolved.concurrency || resolved.concurrencyAmount <= 1) {
       // Sequential execution (original path)
       for (const profile of executionOrder) {
+        if (options.signal?.aborted) {
+          break;
+        }
         options.onProgress?.({
           completed: completedProfiles,
           total: totalProfiles,
@@ -206,7 +209,12 @@ export class HauntViewEngine {
           const context = this.profileManager.createExecutionContext(profile.id);
           if (!context) continue;
 
-          const result = await this.executeProfile(profile.id, options.url, context);
+          const result = await this.executeProfileWithGuards(profile.id, options.url, context, {
+            timeoutMs: options.timeout ?? profile.timeout ?? 30000,
+            retries: options.retries ?? 0,
+            retryDelayMs: options.retryDelayMs ?? 250,
+            signal: options.signal,
+          });
           profileResults.push(result);
 
           // Classify findings
@@ -246,6 +254,11 @@ export class HauntViewEngine {
     } else {
       // Concurrent execution with bounded pool and deterministic result ordering
       const tasks = executionOrder.map((profile) => async () => {
+        if (options.signal?.aborted) {
+          const abortErr = new Error('Execution aborted');
+          abortErr.name = 'AbortError';
+          throw abortErr;
+        }
         options.onProgress?.({
           completed: completedProfiles,
           total: totalProfiles,
@@ -257,7 +270,12 @@ export class HauntViewEngine {
         const context = this.profileManager.createExecutionContext(profile.id);
         if (!context) return null;
 
-        const result = await this.executeProfile(profile.id, options.url, context);
+        const result = await this.executeProfileWithGuards(profile.id, options.url, context, {
+          timeoutMs: options.timeout ?? profile.timeout ?? 30000,
+          retries: options.retries ?? 0,
+          retryDelayMs: options.retryDelayMs ?? 250,
+          signal: options.signal,
+        });
 
         for (const finding of result.findings) {
           const classified = await this.classifier.classify(finding);
@@ -344,6 +362,130 @@ export class HauntViewEngine {
         nodeVersion: process.version,
       },
     };
+  }
+
+  private async runWithTimeoutAndAbort(
+    profileId: string,
+    url: string,
+    context: ProfileContext,
+    timeoutMs: number,
+    signal?: AbortSignal
+  ): Promise<ProfileResult> {
+    if (signal?.aborted) {
+      const abortErr = new Error('Execution aborted');
+      abortErr.name = 'AbortError';
+      throw abortErr;
+    }
+
+    let timeoutHandle: NodeJS.Timeout | undefined;
+    let onAbort: (() => void) | undefined;
+
+    const guards: Promise<never>[] = [
+      new Promise<never>((_, reject) => {
+        timeoutHandle = setTimeout(() => {
+          reject(new Error(`Profile ${profileId} timed out after ${timeoutMs}ms`));
+        }, timeoutMs);
+      }),
+    ];
+
+    if (signal) {
+      guards.push(
+        new Promise<never>((_, reject) => {
+          onAbort = () => {
+            const abortErr = new Error('Execution aborted');
+            abortErr.name = 'AbortError';
+            reject(abortErr);
+          };
+          signal.addEventListener('abort', onAbort, { once: true });
+        })
+      );
+    }
+
+    try {
+      return await Promise.race([this.executeProfile(profileId, url, context), ...guards]);
+    } finally {
+      if (timeoutHandle !== undefined) {
+        clearTimeout(timeoutHandle);
+      }
+      if (signal && onAbort) {
+        signal.removeEventListener('abort', onAbort);
+      }
+    }
+  }
+
+  private async waitRetryDelay(ms: number, signal?: AbortSignal): Promise<void> {
+    if (ms <= 0) return;
+    if (signal?.aborted) {
+      const abortErr = new Error('Execution aborted');
+      abortErr.name = 'AbortError';
+      throw abortErr;
+    }
+
+    await new Promise<void>((resolve, reject) => {
+      const cleanup = () => {
+        clearTimeout(timer);
+        signal?.removeEventListener('abort', onAbort);
+      };
+      const onAbort = () => {
+        cleanup();
+        const abortErr = new Error('Execution aborted');
+        abortErr.name = 'AbortError';
+        reject(abortErr);
+      };
+      const timer = setTimeout(() => {
+        cleanup();
+        resolve();
+      }, ms);
+      signal?.addEventListener('abort', onAbort, { once: true });
+    });
+  }
+
+  private async executeProfileWithGuards(
+    profileId: string,
+    url: string,
+    context: ProfileContext,
+    guardOptions: {
+      timeoutMs?: number;
+      retries?: number;
+      retryDelayMs?: number;
+      signal?: AbortSignal;
+    }
+  ): Promise<ProfileResult> {
+    const maxRetries = Math.max(0, guardOptions.retries ?? 0);
+    const timeoutMs = Math.max(1, guardOptions.timeoutMs ?? 30000);
+    const retryDelayMs = guardOptions.retryDelayMs ?? 250;
+
+    let lastError: unknown;
+    for (let attempt = 0; attempt <= maxRetries; attempt++) {
+      if (guardOptions.signal?.aborted) {
+        const abortErr = new Error('Execution aborted');
+        abortErr.name = 'AbortError';
+        throw abortErr;
+      }
+
+      try {
+        return await this.runWithTimeoutAndAbort(
+          profileId,
+          url,
+          context,
+          timeoutMs,
+          guardOptions.signal
+        );
+      } catch (error) {
+        lastError = error;
+        if (
+          guardOptions.signal?.aborted ||
+          (error instanceof Error && error.name === 'AbortError')
+        ) {
+          throw error;
+        }
+        if (attempt < maxRetries) {
+          await this.waitRetryDelay(retryDelayMs, guardOptions.signal);
+        }
+      }
+    }
+
+    throw lastError;
   }
 
   /**
