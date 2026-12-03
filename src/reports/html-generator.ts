@@ -104,8 +104,10 @@ export class HTMLReportGenerator implements ReportGenerator {
             ${hasErrors ? 'OMENS DETECTED' : 'NO OMENS'}
           </div>
           <div class="status-metrics">
+            ${report.summary.resilienceScore !== undefined ? `<span>Score: ${report.summary.resilienceScore}/100${report.summary.grade ? ` (${this.escapeHtml(report.summary.grade)})` : ''}</span>` : ''}
             <span>${passRate}% rites passed</span>
             <span>${statistics.totalFindings} findings</span>
+            ${report.summary.suppressedFindings && report.summary.suppressedFindings > 0 ? `<span>${report.summary.suppressedFindings} suppressed</span>` : ''}
           </div>
         </div>
       </div>
@@ -134,6 +136,14 @@ export class HTMLReportGenerator implements ReportGenerator {
         <div class="section-decorator"></div>
       </div>
       <div class="metrics-grid">
+        ${
+          report.summary.resilienceScore !== undefined
+            ? `<div class="metric-card">
+          <div class="metric-value">${report.summary.resilienceScore}/100${report.summary.grade ? ` (${this.escapeHtml(report.summary.grade)})` : ''}</div>
+          <div class="metric-label">Resilience Score</div>
+        </div>`
+            : ''
+        }
         <div class="metric-card">
           <div class="metric-value">${statistics.totalProfiles}</div>
           <div class="metric-label">Rites Conducted</div>
@@ -150,6 +160,14 @@ export class HTMLReportGenerator implements ReportGenerator {
           <div class="metric-value">${statistics.totalFindings}</div>
           <div class="metric-label">Total Omens</div>
         </div>
+        ${
+          report.summary.suppressedFindings && report.summary.suppressedFindings > 0
+            ? `<div class="metric-card">
+          <div class="metric-value">${report.summary.suppressedFindings}</div>
+          <div class="metric-label">Suppressed</div>
+        </div>`
+            : ''
+        }
       </div>
       <div class="breakdown-panel">
         <h3>Omen Distribution</h3>

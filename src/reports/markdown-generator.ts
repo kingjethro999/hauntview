@@ -52,6 +52,14 @@ export class MarkdownReportGenerator implements ReportGenerator {
   private renderHeader(report: TestReport, statistics: MarkdownStatistics): string {
     const passRate = ((statistics.successfulProfiles / statistics.totalProfiles) * 100).toFixed(1);
     const status = statistics.errorCount === 0 ? '✅ PASS' : '❌ ISSUES FOUND';
+    const scoreLine =
+      report.summary.resilienceScore !== undefined
+        ? `- **Resilience Score:** ${report.summary.resilienceScore}/100${report.summary.grade ? ` (Grade ${report.summary.grade})` : ''}\n`
+        : '';
+    const suppressedLine =
+      report.summary.suppressedFindings && report.summary.suppressedFindings > 0
+        ? `- **Suppressed Findings:** ${report.summary.suppressedFindings}\n`
+        : '';
 
     return `# 👻 HauntView Testing Report
 
@@ -64,14 +72,14 @@ export class MarkdownReportGenerator implements ReportGenerator {
 **Duration:** ${(report.duration / 1000).toFixed(2)}s  
 
 ### Quick Stats
-- **Pass Rate:** ${passRate}%
+${scoreLine}- **Pass Rate:** ${passRate}%
 - **Profiles Run:** ${statistics.totalProfiles}
 - **Profiles Passed:** ${statistics.successfulProfiles}
 - **Total Findings:** ${statistics.totalFindings}
   - Errors: ${statistics.errorCount}
   - Warnings: ${statistics.warningCount}
   - Info: ${statistics.infoCount}
-
+${suppressedLine}
 ---
 
 `;
@@ -106,12 +114,13 @@ This HauntView test report analyzes the website against ${statistics.totalProfil
 
 | Metric | Value |
 |--------|-------|
-| Total Profiles | ${statistics.totalProfiles} |
+${report.summary.resilienceScore !== undefined ? `| Resilience Score | ${report.summary.resilienceScore}/100${report.summary.grade ? ` (${report.summary.grade})` : ''} |\n` : ''}| Total Profiles | ${statistics.totalProfiles} |
 | Profiles Passed | ${statistics.successfulProfiles} |
 | Total Findings | ${statistics.totalFindings} |
 | Errors | ${statistics.errorCount} |
 | Warnings | ${statistics.warningCount} |
 | Info Messages | ${statistics.infoCount} |
+${report.summary.suppressedFindings && report.summary.suppressedFindings > 0 ? `| Suppressed Findings | ${report.summary.suppressedFindings} |\n` : ''}
 
 ### Key Findings
 

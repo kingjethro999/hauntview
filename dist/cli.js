@@ -4,7 +4,7 @@
 import { Command } from "commander";
 
 // src/version.ts
-var VERSION = "0.7.2";
+var VERSION = "0.7.3";
 
 // src/cli/runner.ts
 import * as fs10 from "fs";
@@ -1858,8 +1858,10 @@ var HTMLReportGenerator = class {
             ${hasErrors ? "OMENS DETECTED" : "NO OMENS"}
           </div>
           <div class="status-metrics">
+            ${report.summary.resilienceScore !== void 0 ? `<span>Score: ${report.summary.resilienceScore}/100${report.summary.grade ? ` (${this.escapeHtml(report.summary.grade)})` : ""}</span>` : ""}
             <span>${passRate}% rites passed</span>
             <span>${statistics.totalFindings} findings</span>
+            ${report.summary.suppressedFindings && report.summary.suppressedFindings > 0 ? `<span>${report.summary.suppressedFindings} suppressed</span>` : ""}
           </div>
         </div>
       </div>
@@ -1886,6 +1888,10 @@ var HTMLReportGenerator = class {
         <div class="section-decorator"></div>
       </div>
       <div class="metrics-grid">
+        ${report.summary.resilienceScore !== void 0 ? `<div class="metric-card">
+          <div class="metric-value">${report.summary.resilienceScore}/100${report.summary.grade ? ` (${this.escapeHtml(report.summary.grade)})` : ""}</div>
+          <div class="metric-label">Resilience Score</div>
+        </div>` : ""}
         <div class="metric-card">
           <div class="metric-value">${statistics.totalProfiles}</div>
           <div class="metric-label">Rites Conducted</div>
@@ -1902,6 +1908,10 @@ var HTMLReportGenerator = class {
           <div class="metric-value">${statistics.totalFindings}</div>
           <div class="metric-label">Total Omens</div>
         </div>
+        ${report.summary.suppressedFindings && report.summary.suppressedFindings > 0 ? `<div class="metric-card">
+          <div class="metric-value">${report.summary.suppressedFindings}</div>
+          <div class="metric-label">Suppressed</div>
+        </div>` : ""}
       </div>
       <div class="breakdown-panel">
         <h3>Omen Distribution</h3>
@@ -2819,6 +2829,10 @@ var MarkdownReportGenerator = class {
   renderHeader(report, statistics) {
     const passRate = (statistics.successfulProfiles / statistics.totalProfiles * 100).toFixed(1);
     const status = statistics.errorCount === 0 ? "\u2705 PASS" : "\u274C ISSUES FOUND";
+    const scoreLine = report.summary.resilienceScore !== void 0 ? `- **Resilience Score:** ${report.summary.resilienceScore}/100${report.summary.grade ? ` (Grade ${report.summary.grade})` : ""}
+` : "";
+    const suppressedLine = report.summary.suppressedFindings && report.summary.suppressedFindings > 0 ? `- **Suppressed Findings:** ${report.summary.suppressedFindings}
+` : "";
     return `# \u{1F47B} HauntView Testing Report
 
 > Comprehensive Web Testing Analysis
@@ -2830,14 +2844,14 @@ var MarkdownReportGenerator = class {
 **Duration:** ${(report.duration / 1e3).toFixed(2)}s  
 
 ### Quick Stats
-- **Pass Rate:** ${passRate}%
+${scoreLine}- **Pass Rate:** ${passRate}%
 - **Profiles Run:** ${statistics.totalProfiles}
 - **Profiles Passed:** ${statistics.successfulProfiles}
 - **Total Findings:** ${statistics.totalFindings}
   - Errors: ${statistics.errorCount}
   - Warnings: ${statistics.warningCount}
   - Info: ${statistics.infoCount}
-
+${suppressedLine}
 ---
 
 `;
@@ -2870,12 +2884,15 @@ This HauntView test report analyzes the website against ${statistics.totalProfil
 
 | Metric | Value |
 |--------|-------|
-| Total Profiles | ${statistics.totalProfiles} |
+${report.summary.resilienceScore !== void 0 ? `| Resilience Score | ${report.summary.resilienceScore}/100${report.summary.grade ? ` (${report.summary.grade})` : ""} |
+` : ""}| Total Profiles | ${statistics.totalProfiles} |
 | Profiles Passed | ${statistics.successfulProfiles} |
 | Total Findings | ${statistics.totalFindings} |
 | Errors | ${statistics.errorCount} |
 | Warnings | ${statistics.warningCount} |
 | Info Messages | ${statistics.infoCount} |
+${report.summary.suppressedFindings && report.summary.suppressedFindings > 0 ? `| Suppressed Findings | ${report.summary.suppressedFindings} |
+` : ""}
 
 ### Key Findings
 
