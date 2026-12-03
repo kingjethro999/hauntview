@@ -97,4 +97,63 @@ describe('BrowserPool', () => {
     expect(b2.close).not.toHaveBeenCalled();
     expect(pool.getStats().totalBrowsers).toBe(3);
   });
+
+  it('forwards deviceScaleFactor to Playwright newContext and tracks release teardown', async () => {
+    pool = new BrowserPool({});
+    let contextClosed = false;
+    const mockPage = {
+      isClosed: jest.fn(() => false),
+      close: jest.fn().mockResolvedValue(undefined),
+      on: jest.fn(),
+    };
+    const mockContext = {
+      newPage: jest.fn().mockResolvedValue(mockPage),
+      close: jest.fn(
+        () =>
+          new Promise<void>((resolve) => {
+            setTimeout(() => {
+              contextClosed = true;
+              resolve();
+            }, 30);
+          })
+      ),
+    };
+    const mockBrowser = {
+      isConnected: jest.fn(() => true),
+      close: jest.fn().mockResolvedValue(undefined),
+      newContext: jest.fn().mockResolvedValue(mockContext),
+    } as unknown as Browser;
+
+    const page = await pool.acquirePage(
+      'chromium',
+      {
+        profileId: 'mobile-iphone15',
+        profileName: 'Mobile - iPhone 15',
+        viewport: {
+          width: 390,
+          height: 844,
+          deviceScaleFactor: 3,
+          isMobile: true,
+          hasTouch: true,
+        },
+        strictMode: false,
+      },
+      mockBrowser
+    );
+
+    expect(mockBrowser.newContext).toHaveBeenCalledWith(
+      expect.objectContaining({
+        viewport: { width: 390, height: 844 },
+        deviceScaleFactor: 3,
+        isMobile: true,
+        hasTouch: true,
+      })
+    );
+
+    pool.releasePage(page);
+    expect(contextClosed).toBe(false);
+    await pool.closeAll();
+    expect(contextClosed).toBe(true);
+    expect(mockContext.close).toHaveBeenCalled();
+  });
 });
