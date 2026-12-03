@@ -3,7 +3,7 @@
  * Used by both stdio transport (CLI/agent subprocess) and HTTP transport (Next.js route).
  */
 
-import { McpServer } from '@modelcontextprotocol/server';
+import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import pLimit from 'p-limit';
 import { HauntViewEngine } from '../engine';
@@ -16,6 +16,7 @@ import {
   saveTestReportToDb,
   getRunById,
   getLatestRun,
+  listStoredRunsFiltered,
   compareStoredRuns,
 } from '../lib/server/database';
 
@@ -80,7 +81,13 @@ export function registerHauntViewTools(server: McpServer): void {
         profileId: z
           .string()
           .optional()
-          .describe('Specific profile ID to run, or omit for default smoke suite'),
+          .describe('Single profile ID or composite alias ("full", "accessibility")'),
+        profiles: z
+          .array(z.string())
+          .optional()
+          .describe(
+            'Multiple profile IDs or aliases ("full", "accessibility") to execute; takes precedence over profileId'
+          ),
         concurrency: z
           .boolean()
           .optional()
@@ -121,9 +128,13 @@ export function registerHauntViewTools(server: McpServer): void {
       }
 
       const targetUrl = urlValidation.normalizedUrl || args.url;
-      const requestedProfiles = args.profileId
-        ? [args.profileId]
-        : ['mobile-iphone15', 'console-errors'];
+      const rawRequested =
+        args.profiles && args.profiles.length > 0
+          ? args.profiles
+          : args.profileId
+            ? [args.profileId]
+            : ['mobile-iphone15', 'console-errors'];
+      const requestedProfiles = profileManager.resolveProfileIds(rawRequested).map((p) => p.id);
 
       try {
         console.error(
@@ -190,6 +201,8 @@ export function registerHauntViewTools(server: McpServer): void {
           url: report.url,
           durationMs: report.duration,
           profilesCount: report.profileResults.length,
+          resilienceScore: report.summary.resilienceScore,
+          grade: report.summary.grade,
           totalFindings: report.summary.totalFindings,
           findingsBySeverity: report.summary.findingsBySeverity,
           findings: report.profileResults.flatMap((r) =>
@@ -320,7 +333,7 @@ export function registerHauntViewTools(server: McpServer): void {
                 error: {
                   code: 'RUN_NOT_FOUND',
                   message: `Run not found: ${args.runId}`,
-                  hint: 'Use get-latest-report or haunt_list_runs to find valid run IDs.',
+                  hint: 'Use get-latest-report or list-runs to find valid run IDs.',
                 },
               },
               null,
@@ -439,10 +452,10 @@ export function registerHauntViewTools(server: McpServer): void {
     'export-report',
     {
       description:
-        'Generates or retrieves a report in the requested format (html, markdown, or json).',
+        'Generates or retrieves a report in the requested format (html, markdown, json, or sarif).',
       inputSchema: {
         runId: z.string().describe('Run identifier'),
-        format: z.enum(['html', 'markdown', 'json']).describe('Desired export format'),
+        format: z.enum(['html', 'markdown', 'json', 'sarif']).describe('Desired export format'),
       },
     },
     async (args) => {
@@ -459,7 +472,7 @@ export function registerHauntViewTools(server: McpServer): void {
                   error: {
                     code: 'RUN_NOT_FOUND',
                     message: `Run not found: ${args.runId}`,
-                    hint: 'Use get-latest-report or haunt_list_runs to find valid run IDs.',
+                    hint: 'Use get-latest-report or list-runs to find valid run IDs.',
                   },
                 },
                 null,
@@ -491,6 +504,148 @@ export function registerHauntViewTools(server: McpServer): void {
 
       return {
         content: [{ type: 'text' as const, text: contentText }],
+      };
+    }
+  );
+
+  // Tool 7: list-runs
+  server.registerTool(
+    'list-runs',
+    {
+      description:
+        'Lists historical test runs from local SQLite storage or report cache with optional URL/status filtering.',
+      inputSchema: {
+        limit: z.number().int().min(1).max(200).optional().describe('Maximum runs to return'),
+        urlContains: z.string().optional().describe('Substring filter on target URL'),
+        status: z.string().optional().describe('Filter by run status'),
+      },
+    },
+    async (args) => {
+      const dbRuns = listStoredRunsFiltered({
+        limit: args.limit ?? 20,
+        urlContains: args.urlContains,
+        status: args.status,
+      });
+
+      if (dbRuns.length > 0) {
+        return {
+          content: [
+            {
+              type: 'text' as const,
+              text: JSON.stringify(
+                {
+                  ok: true,
+                  data: {
+                    total: dbRuns.length,
+                    runs: dbRuns,
+                  },
+                },
+                null,
+                2
+              ),
+            },
+          ],
+        };
+      }
+
+      let reports = await ReportStore.listReports();
+      if (args.urlContains) {
+        const needle = args.urlContains.toLowerCase();
+        reports = reports.filter((r) => r.url.toLowerCase().includes(needle));
+      }
+      const sliced = reports.slice(0, args.limit ?? 20);
+
+      return {
+        content: [
+          {
+            type: 'text' as const,
+            text: JSON.stringify(
+              {
+                ok: true,
+                data: {
+                  total: sliced.length,
+                  runs: sliced,
+                },
+              },
+              null,
+              2
+            ),
+          },
+        ],
+      };
+    }
+  );
+
+  // Tool 8: get-run-findings
+  server.registerTool(
+    'get-run-findings',
+    {
+      description:
+        'Returns full finding records (including captured evidence) for a run ID, with optional severity, category, or profile filters.',
+      inputSchema: {
+        runId: z.string().describe('Run identifier'),
+        severity: z.enum(['error', 'warning', 'info']).optional().describe('Filter by severity'),
+        category: z.string().optional().describe('Filter by category'),
+        profileId: z.string().optional().describe('Filter by profileId'),
+      },
+    },
+    async (args) => {
+      let findings = getRunById(args.runId)?.findings;
+      if (!findings) {
+        const report = await ReportStore.getReport(args.runId);
+        if (report) {
+          findings = report.profileResults.flatMap((pr) => pr.findings);
+        }
+      }
+
+      if (!findings) {
+        return {
+          isError: true,
+          content: [
+            {
+              type: 'text' as const,
+              text: JSON.stringify(
+                {
+                  ok: false,
+                  error: {
+                    code: 'RUN_NOT_FOUND',
+                    message: `Run not found: ${args.runId}`,
+                    hint: 'Use list-runs or get-latest-report to find valid run IDs.',
+                  },
+                },
+                null,
+                2
+              ),
+            },
+          ],
+        };
+      }
+
+      const filtered = findings.filter((f) => {
+        if (args.severity && f.severity !== args.severity) return false;
+        if (args.category && f.category !== args.category) return false;
+        if (args.profileId && f.profileId !== args.profileId) return false;
+        return true;
+      });
+
+      return {
+        content: [
+          {
+            type: 'text' as const,
+            text: JSON.stringify(
+              {
+                ok: true,
+                data: {
+                  runId: args.runId,
+                  total: filtered.length,
+                  findings: filtered,
+                },
+              },
+              null,
+              2
+            ),
+          },
+        ],
       };
     }
   );
