@@ -22,20 +22,47 @@ export interface StoredRun {
   infoCount: number;
   htmlReportPath?: string;
   markdownReportPath?: string;
+  healthScore?: number;
+  grade?: string;
   createdAt: string;
 }
 
 export interface RunComparison {
   run1: StoredRun;
   run2: StoredRun;
+  scoreDelta?: number;
   findingDiff: {
     newFindings: number;
     fixedFindings: number;
     persistingFindings: number;
   };
+  details?: {
+    newFindings: Finding[];
+    fixedFindings: Finding[];
+    persistingFindings: Finding[];
+  };
 }
 
 let dbInstance: Database.Database | null = null;
+
+function ensureColumn(
+  db: Database.Database,
+  tableName: string,
+  columnName: string,
+  definition: string
+): void {
+  const cols = db.prepare(`PRAGMA table_info(${tableName})`).all() as Array<{ name: string }>;
+  if (!cols.some((c) => c.name === columnName)) {
+    db.exec(`ALTER TABLE ${tableName} ADD COLUMN ${columnName} ${definition}`);
+  }
+}
+
+export function closeDatabase(): void {
+  if (dbInstance) {
+    dbInstance.close();
+    dbInstance = null;
+  }
+}
 
 export function getDatabasePath(): string {
   if (process.env.HAUNT_DB_PATH) {
@@ -88,6 +115,8 @@ export function initDatabase(dbPath?: string): Database.Database {
       info_count INTEGER NOT NULL DEFAULT 0,
       html_report_path TEXT,
       markdown_report_path TEXT,
+      health_score REAL,
+      grade TEXT,
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP
     );
 
@@ -100,6 +129,7 @@ export function initDatabase(dbPath?: string): Database.Database {
       message TEXT NOT NULL,
       location TEXT,
       evidence TEXT,
+      canonical_hash TEXT,
       timestamp INTEGER NOT NULL,
       FOREIGN KEY (run_id) REFERENCES runs(id) ON DELETE CASCADE
     );
@@ -121,10 +151,44 @@ export function initDatabase(dbPath?: string): Database.Database {
     CREATE INDEX IF NOT EXISTS idx_runs_created_at ON runs(created_at DESC);
   `);
 
+  ensureColumn(db, 'runs', 'health_score', 'REAL');
+  ensureColumn(db, 'runs', 'grade', 'TEXT');
+  ensureColumn(db, 'findings', 'canonical_hash', 'TEXT');
+
   if (!dbPath) {
     dbInstance = db;
   }
   return db;
+}
+
+function rowToStoredRun(row: Record<string, unknown>): StoredRun {
+  return {
+    id: String(row.id),
+    targetUrl: String(row.target_url),
+    status: String(row.status),
+    startedAt: Number(row.started_at),
+    completedAt:
+      row.completed_at !== null && row.completed_at !== undefined
+        ? Number(row.completed_at)
+        : undefined,
+    durationMs:
+      row.duration_ms !== null && row.duration_ms !== undefined
+        ? Number(row.duration_ms)
+        : undefined,
+    selectedProfiles: JSON.parse(String(row.selected_profiles || '[]')),
+    totalFindings: Number(row.total_findings),
+    errorCount: Number(row.error_count),
+    warningCount: Number(row.warning_count),
+    infoCount: Number(row.info_count),
+    htmlReportPath: row.html_report_path ? String(row.html_report_path) : undefined,
+    markdownReportPath: row.markdown_report_path ? String(row.markdown_report_path) : undefined,
+    healthScore:
+      row.health_score !== null && row.health_score !== undefined
+        ? Number(row.health_score)
+        : undefined,
+    grade: row.grade ? String(row.grade) : undefined,
+    createdAt: String(row.created_at),
+  };
 }
 
 /**
@@ -141,11 +205,11 @@ export function saveTestReportToDb(
     INSERT OR REPLACE INTO runs (
       id, target_url, status, started_at, completed_at, duration_ms,
       selected_profiles, total_findings, error_count, warning_count, info_count,
-      html_report_path, markdown_report_path
+      html_report_path, markdown_report_path, health_score, grade
     ) VALUES (
       ?, ?, ?, ?, ?, ?,
       ?, ?, ?, ?, ?,
-      ?, ?
+      ?, ?, ?, ?
     )
   `);
 
@@ -166,13 +230,15 @@ export function saveTestReportToDb(
       report.summary.findingsBySeverity.warning,
       report.summary.findingsBySeverity.info,
       paths?.html || null,
-      paths?.markdown || null
+      paths?.markdown || null,
+      report.summary.resilienceScore ?? null,
+      report.summary.grade ?? null
     );
 
     const insertFinding = database.prepare(`
       INSERT OR REPLACE INTO findings (
-        id, run_id, profile_id, severity, category, message, location, evidence, timestamp
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        id, run_id, profile_id, severity, category, message, location, evidence, canonical_hash, timestamp
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
 
     const insertScreenshot = database.prepare(`
@@ -207,6 +273,7 @@ export function saveTestReportToDb(
           finding.message,
           finding.location ? JSON.stringify(finding.location) : null,
           JSON.stringify({ details: finding.details ?? null, evidence: finding.evidence }),
+          finding.canonicalHash ?? null,
           finding.timestamp
         );
       }
@@ -232,22 +299,7 @@ export function getRunById(
     return null;
   }
 
-  const storedRun: StoredRun = {
-    id: String(row.id),
-    targetUrl: String(row.target_url),
-    status: String(row.status),
-    startedAt: Number(row.started_at),
-    completedAt: row.completed_at ? Number(row.completed_at) : undefined,
-    durationMs: row.duration_ms ? Number(row.duration_ms) : undefined,
-    selectedProfiles: JSON.parse(String(row.selected_profiles || '[]')),
-    totalFindings: Number(row.total_findings),
-    errorCount: Number(row.error_count),
-    warningCount: Number(row.warning_count),
-    infoCount: Number(row.info_count),
-    htmlReportPath: row.html_report_path ? String(row.html_report_path) : undefined,
-    markdownReportPath: row.markdown_report_path ? String(row.markdown_report_path) : undefined,
-    createdAt: String(row.created_at),
-  };
+  const storedRun = rowToStoredRun(row);
 
   const findingRows = database
     .prepare('SELECT * FROM findings WHERE run_id = ?')
@@ -280,6 +332,7 @@ export function getRunById(
       message: String(f.message),
       timestamp: Number(f.timestamp),
       isClassified: true,
+      ...(f.canonical_hash ? { canonicalHash: String(f.canonical_hash) } : {}),
       location: f.location ? JSON.parse(String(f.location)) : undefined,
       ...(details !== undefined ? { details } : {}),
       evidence,
@@ -298,22 +351,52 @@ export function listStoredRuns(limit = 50, db?: Database.Database): StoredRun[] 
     .prepare('SELECT * FROM runs ORDER BY started_at DESC LIMIT ?')
     .all(limit) as Array<Record<string, unknown>>;
 
-  return rows.map((row) => ({
-    id: String(row.id),
-    targetUrl: String(row.target_url),
-    status: String(row.status),
-    startedAt: Number(row.started_at),
-    completedAt: row.completed_at ? Number(row.completed_at) : undefined,
-    durationMs: row.duration_ms ? Number(row.duration_ms) : undefined,
-    selectedProfiles: JSON.parse(String(row.selected_profiles || '[]')),
-    totalFindings: Number(row.total_findings),
-    errorCount: Number(row.error_count),
-    warningCount: Number(row.warning_count),
-    infoCount: Number(row.info_count),
-    htmlReportPath: row.html_report_path ? String(row.html_report_path) : undefined,
-    markdownReportPath: row.markdown_report_path ? String(row.markdown_report_path) : undefined,
-    createdAt: String(row.created_at),
-  }));
+  return rows.map(rowToStoredRun);
+}
+
+/**
+ * List historical runs filtered by URL substring and/or status with pagination
+ */
+export function listStoredRunsFiltered(
+  options: {
+    urlContains?: string;
+    status?: string;
+    limit?: number;
+    offset?: number;
+  } = {},
+  db?: Database.Database
+): StoredRun[] {
+  const database = db || initDatabase();
+  const clauses: string[] = [];
+  const params: Array<string | number> = [];
+
+  if (options.urlContains) {
+    clauses.push('target_url LIKE ?');
+    params.push(`%${options.urlContains}%`);
+  }
+  if (options.status) {
+    clauses.push('status = ?');
+    params.push(options.status);
+  }
+
+  const where = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';
+  const limit = Math.max(1, options.limit ?? 50);
+  const offset = Math.max(0, options.offset ?? 0);
+
+  const rows = database
+    .prepare(`SELECT * FROM runs ${where} ORDER BY started_at DESC LIMIT ? OFFSET ?`)
+    .all(...params, limit, offset) as Array<Record<string, unknown>>;
+
+  return rows.map(rowToStoredRun);
+}
+
+/**
+ * Delete a stored run (cascades to findings and screenshots)
+ */
+export function deleteRun(runId: string, db?: Database.Database): boolean {
+  const database = db || initDatabase();
+  const res = database.prepare('DELETE FROM runs WHERE id = ?').run(runId);
+  return res.changes > 0;
 }
 
 /**
@@ -324,8 +407,12 @@ export function getLatestRun(db?: Database.Database): StoredRun | null {
   return runs.length > 0 ? runs[0] : null;
 }
 
+function findingComparisonKey(f: Finding): string {
+  return f.canonicalHash || `${f.profileId}:${f.message}`;
+}
+
 /**
- * Compare two runs
+ * Compare two runs using canonical hash fallback to profileId:message
  */
 export function compareStoredRuns(
   runId1: string,
@@ -337,34 +424,50 @@ export function compareStoredRuns(
 
   if (!r1 || !r2) return null;
 
-  const r1FindingMessages = new Set(r1.findings.map((f) => `${f.profileId}:${f.message}`));
-  const r2FindingMessages = new Set(r2.findings.map((f) => `${f.profileId}:${f.message}`));
+  const r1ByKey = new Map<string, Finding>();
+  for (const f of r1.findings) {
+    r1ByKey.set(findingComparisonKey(f), f);
+  }
 
-  let persisting = 0;
-  let fixed = 0;
-  let newFindings = 0;
+  const r2Keys = new Set<string>();
+  const newFindings: Finding[] = [];
+  const persistingFindings: Finding[] = [];
+  const fixedFindings: Finding[] = [];
 
-  for (const msg of r2FindingMessages) {
-    if (r1FindingMessages.has(msg)) {
-      persisting++;
+  for (const f of r2.findings) {
+    const key = findingComparisonKey(f);
+    r2Keys.add(key);
+    if (r1ByKey.has(key)) {
+      persistingFindings.push(f);
     } else {
-      newFindings++;
+      newFindings.push(f);
     }
   }
 
-  for (const msg of r1FindingMessages) {
-    if (!r2FindingMessages.has(msg)) {
-      fixed++;
+  for (const [key, f] of r1ByKey.entries()) {
+    if (!r2Keys.has(key)) {
+      fixedFindings.push(f);
     }
   }
+
+  const scoreDelta =
+    r1.run.healthScore !== undefined && r2.run.healthScore !== undefined
+      ? r2.run.healthScore - r1.run.healthScore
+      : undefined;
 
   return {
     run1: r1.run,
     run2: r2.run,
+    ...(scoreDelta !== undefined ? { scoreDelta } : {}),
     findingDiff: {
+      newFindings: newFindings.length,
+      fixedFindings: fixedFindings.length,
+      persistingFindings: persistingFindings.length,
+    },
+    details: {
       newFindings,
-      fixedFindings: fixed,
-      persistingFindings: persisting,
+      fixedFindings,
+      persistingFindings,
     },
   };
 }

@@ -4,7 +4,7 @@
 import { Command } from "commander";
 
 // src/version.ts
-var VERSION = "0.7.4";
+var VERSION = "0.7.5";
 
 // src/cli/runner.ts
 import * as fs10 from "fs";
@@ -10528,6 +10528,12 @@ import Database from "better-sqlite3";
 import fs6 from "fs";
 import path6 from "path";
 var dbInstance = null;
+function ensureColumn(db, tableName, columnName, definition) {
+  const cols = db.prepare(`PRAGMA table_info(${tableName})`).all();
+  if (!cols.some((c) => c.name === columnName)) {
+    db.exec(`ALTER TABLE ${tableName} ADD COLUMN ${columnName} ${definition}`);
+  }
+}
 function getDatabasePath() {
   if (process.env.HAUNT_DB_PATH) {
     const custom = path6.resolve(process.env.HAUNT_DB_PATH);
@@ -10570,6 +10576,8 @@ function initDatabase(dbPath) {
       info_count INTEGER NOT NULL DEFAULT 0,
       html_report_path TEXT,
       markdown_report_path TEXT,
+      health_score REAL,
+      grade TEXT,
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP
     );
 
@@ -10582,6 +10590,7 @@ function initDatabase(dbPath) {
       message TEXT NOT NULL,
       location TEXT,
       evidence TEXT,
+      canonical_hash TEXT,
       timestamp INTEGER NOT NULL,
       FOREIGN KEY (run_id) REFERENCES runs(id) ON DELETE CASCADE
     );
@@ -10602,6 +10611,9 @@ function initDatabase(dbPath) {
     CREATE INDEX IF NOT EXISTS idx_screenshots_run_id ON screenshots(run_id);
     CREATE INDEX IF NOT EXISTS idx_runs_created_at ON runs(created_at DESC);
   `);
+  ensureColumn(db, "runs", "health_score", "REAL");
+  ensureColumn(db, "runs", "grade", "TEXT");
+  ensureColumn(db, "findings", "canonical_hash", "TEXT");
   if (!dbPath) {
     dbInstance = db;
   }
@@ -10613,11 +10625,11 @@ function saveTestReportToDb(report, paths, db) {
     INSERT OR REPLACE INTO runs (
       id, target_url, status, started_at, completed_at, duration_ms,
       selected_profiles, total_findings, error_count, warning_count, info_count,
-      html_report_path, markdown_report_path
+      html_report_path, markdown_report_path, health_score, grade
     ) VALUES (
       ?, ?, ?, ?, ?, ?,
       ?, ?, ?, ?, ?,
-      ?, ?
+      ?, ?, ?, ?
     )
   `);
   const selectedProfiles = report.profileResults.map((r) => r.profileId);
@@ -10636,12 +10648,14 @@ function saveTestReportToDb(report, paths, db) {
       report.summary.findingsBySeverity.warning,
       report.summary.findingsBySeverity.info,
       paths?.html || null,
-      paths?.markdown || null
+      paths?.markdown || null,
+      report.summary.resilienceScore ?? null,
+      report.summary.grade ?? null
     );
     const insertFinding = database.prepare(`
       INSERT OR REPLACE INTO findings (
-        id, run_id, profile_id, severity, category, message, location, evidence, timestamp
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        id, run_id, profile_id, severity, category, message, location, evidence, canonical_hash, timestamp
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
     const insertScreenshot = database.prepare(`
       INSERT OR REPLACE INTO screenshots (
@@ -10673,6 +10687,7 @@ function saveTestReportToDb(report, paths, db) {
           finding.message,
           finding.location ? JSON.stringify(finding.location) : null,
           JSON.stringify({ details: finding.details ?? null, evidence: finding.evidence }),
+          finding.canonicalHash ?? null,
           finding.timestamp
         );
       }
