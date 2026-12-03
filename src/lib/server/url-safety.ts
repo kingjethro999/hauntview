@@ -66,6 +66,16 @@ export function isSafeIp(ipString: string, allowLocal = true): boolean {
   }
 
   const parsed = ipaddr.parse(ipString);
+
+  // Unwrap IPv4-mapped IPv6 addresses (e.g. ::ffff:169.254.169.254, ::ffff:127.0.0.1)
+  // because ipaddr.js classifies their range as 'ipv4Mapped' rather than the underlying IPv4 range.
+  if (parsed.kind() === 'ipv6') {
+    const ipv6 = parsed as ipaddr.IPv6;
+    if (ipv6.isIPv4MappedAddress()) {
+      return isSafeIp(ipv6.toIPv4Address().toString(), allowLocal);
+    }
+  }
+
   const range = parsed.range();
 
   // Always-blocked ranges regardless of any option or env variable.

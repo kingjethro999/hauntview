@@ -4,7 +4,7 @@
 import { Command } from "commander";
 
 // src/version.ts
-var VERSION = "0.3.5";
+var VERSION = "0.3.6";
 
 // src/cli/runner.ts
 import * as fs8 from "fs";
@@ -9087,6 +9087,12 @@ function isSafeIp(ipString, allowLocal = true) {
     return false;
   }
   const parsed = ipaddr.parse(ipString);
+  if (parsed.kind() === "ipv6") {
+    const ipv6 = parsed;
+    if (ipv6.isIPv4MappedAddress()) {
+      return isSafeIp(ipv6.toIPv4Address().toString(), allowLocal);
+    }
+  }
   const range = parsed.range();
   const alwaysBlockedRanges = [
     "linkLocal",
