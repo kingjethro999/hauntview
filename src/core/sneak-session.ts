@@ -19,11 +19,15 @@ import {
 import { validateTargetUrl } from '../lib/server/url-safety';
 import { navigateResilient } from '../profiles/navigation';
 import { sanitizeUntrusted } from '../types/contracts';
+import { buildProfileFinding } from '../types/finding-utils';
+import type { Finding, ProfileResult } from '../types/profiles';
 import { getChromiumLaunchOptions } from './browser-launch';
+import { calculateResilienceScore } from './resilience-scorer';
 import { ScreenshotManager } from './screenshot-manager';
 import {
   SneakAction,
   SneakActionSchema,
+  SneakAuditResult,
   SneakConsoleEntry,
   SneakDomElement,
   SneakDomSnapshot,
@@ -850,5 +854,369 @@ export class SneakSessionManager {
             };
       }
     }
+  }
+
+  async auditCurrentPage(
+    sessionId: string,
+    options: {
+      checks?: Array<'console' | 'network' | 'overflow' | 'a11y' | 'security' | 'touch'>;
+    } = {}
+  ): Promise<SneakAuditResult> {
+    const session = this.requireSession(sessionId);
+    const startedAt = Date.now();
+    session.lastActiveAt = startedAt;
+
+    const enabledChecks = new Set(
+      options.checks && options.checks.length > 0
+        ? options.checks
+        : ['console', 'network', 'overflow', 'a11y', 'security', 'touch']
+    );
+
+    const { page } = session;
+    const currentUrl = typeof page.url === 'function' ? page.url() : session.currentUrl;
+    const title = await page.title().catch(() => session.title);
+    session.currentUrl = currentUrl;
+    session.title = title;
+
+    const findings: Finding[] = [];
+
+    if (enabledChecks.has('console')) {
+      const consoleErrors = session.consoleEntries.filter((e) => e.level !== 'warning');
+      for (let i = 0; i < Math.min(consoleErrors.length, 15); i++) {
+        const entry = consoleErrors[i];
+        findings.push(
+          buildProfileFinding({
+            id: `sneak-console-${i}-${startedAt}`,
+            profileId: 'sneak-live-audit',
+            severity: 'error',
+            category: 'runtime',
+            message: `Live ${entry.level}: ${entry.text}`,
+            evidence: [
+              {
+                kind: 'console',
+                level: entry.level,
+                text: sanitizeUntrusted(entry.text),
+              },
+            ],
+            location: { file: entry.url },
+          })
+        );
+      }
+    }
+
+    if (enabledChecks.has('network')) {
+      for (let i = 0; i < Math.min(session.failedRequests.length, 15); i++) {
+        const req = session.failedRequests[i];
+        const isServerOrTransportFailure = !req.status || req.status >= 500;
+        findings.push(
+          buildProfileFinding({
+            id: `sneak-network-${i}-${startedAt}`,
+            profileId: 'sneak-live-audit',
+            severity: isServerOrTransportFailure ? 'error' : 'warning',
+            category: 'resilience',
+            message: req.status
+              ? `Live request failed with HTTP ${req.status}: ${req.url}`
+              : `Live request aborted/failed (${req.errorText ?? 'network error'}): ${req.url}`,
+            evidence: [
+              {
+                kind: 'request',
+                url: req.url,
+                method: req.method,
+                ...(req.status !== undefined ? { status: req.status } : {}),
+                ...(req.errorText ? { failure: req.errorText } : {}),
+              },
+            ],
+            location: { file: req.url },
+          })
+        );
+      }
+    }
+
+    const domAudit = await page.evaluate(() => {
+      const vw = window.innerWidth || document.documentElement.clientWidth || 0;
+      const scrollWidth = document.documentElement.scrollWidth || document.body?.scrollWidth || 0;
+      const overflowPx = Math.max(0, Math.round(scrollWidth - vw));
+
+      const missingAltImages: Array<{ selector: string; snippet: string }> = [];
+      for (const img of Array.from(document.querySelectorAll('img')).slice(0, 100)) {
+        if (!img.hasAttribute('alt') && img.getAttribute('aria-hidden') !== 'true') {
+          missingAltImages.push({
+            selector: img.id ? `#${img.id}` : 'img',
+            snippet: img.outerHTML.slice(0, 180),
+          });
+        }
+      }
+
+      const unlabeledInputs: Array<{ selector: string; snippet: string }> = [];
+      for (const input of Array.from(
+        document.querySelectorAll('input:not([type="hidden"]), select, textarea')
+      ).slice(0, 100)) {
+        const htmlInput = input as HTMLInputElement;
+        const id = htmlInput.id;
+        const hasForLabel = id ? Boolean(document.querySelector(`label[for="${id}"]`)) : false;
+        const hasParentLabel = Boolean(input.closest('label'));
+        const hasAria = Boolean(
+          input.getAttribute('aria-label') || input.getAttribute('aria-labelledby')
+        );
+        if (!hasForLabel && !hasParentLabel && !hasAria) {
+          unlabeledInputs.push({
+            selector: id ? `#${id}` : input.tagName.toLowerCase(),
+            snippet: input.outerHTML.slice(0, 180),
+          });
+        }
+      }
+
+      const emptyInteractive: Array<{ selector: string; snippet: string }> = [];
+      for (const el of Array.from(document.querySelectorAll('button, a[href]')).slice(0, 100)) {
+        const text = (el.textContent || '').trim();
+        const ariaLabel = (el.getAttribute('aria-label') || '').trim();
+        const titleAttr = (el.getAttribute('title') || '').trim();
+        const imgAlt = (el.querySelector('img[alt]')?.getAttribute('alt') || '').trim();
+        if (!text && !ariaLabel && !titleAttr && !imgAlt) {
+          emptyInteractive.push({
+            selector: (el as HTMLElement).id
+              ? `#${(el as HTMLElement).id}`
+              : el.tagName.toLowerCase(),
+            snippet: el.outerHTML.slice(0, 180),
+          });
+        }
+      }
+
+      const smallTouchTargets: Array<{ selector: string; width: number; height: number }> = [];
+      if (vw > 0 && vw <= 500) {
+        for (const el of Array.from(
+          document.querySelectorAll('a[href], button, input:not([type="hidden"]), select')
+        ).slice(0, 100)) {
+          const rect = el.getBoundingClientRect();
+          if (rect.width > 0 && rect.height > 0 && (rect.width < 44 || rect.height < 44)) {
+            smallTouchTargets.push({
+              selector: (el as HTMLElement).id
+                ? `#${(el as HTMLElement).id}`
+                : el.tagName.toLowerCase(),
+              width: Math.round(rect.width),
+              height: Math.round(rect.height),
+            });
+          }
+        }
+      }
+
+      const unsafeBlankLinks: Array<{ selector: string; snippet: string }> = [];
+      for (const link of Array.from(document.querySelectorAll('a[target="_blank"]')).slice(
+        0,
+        100
+      )) {
+        const rel = (link.getAttribute('rel') || '').toLowerCase();
+        if (!rel.includes('noopener')) {
+          unsafeBlankLinks.push({
+            selector: (link as HTMLElement).id
+              ? `#${(link as HTMLElement).id}`
+              : 'a[target="_blank"]',
+            snippet: link.outerHTML.slice(0, 180),
+          });
+        }
+      }
+
+      return {
+        overflowPx,
+        missingAltImages,
+        unlabeledInputs,
+        emptyInteractive,
+        smallTouchTargets,
+        unsafeBlankLinks,
+      };
+    });
+
+    if (enabledChecks.has('overflow') && domAudit.overflowPx > 2) {
+      findings.push(
+        buildProfileFinding({
+          id: `sneak-overflow-${startedAt}`,
+          profileId: 'sneak-live-audit',
+          severity: 'warning',
+          category: 'responsive',
+          message: `Horizontal overflow of ${domAudit.overflowPx}px detected on current view`,
+          evidence: [
+            {
+              kind: 'metric',
+              name: 'horizontal-overflow',
+              value: domAudit.overflowPx,
+              unit: 'px',
+              threshold: 2,
+            },
+          ],
+          location: { file: currentUrl },
+        })
+      );
+    }
+
+    if (enabledChecks.has('a11y')) {
+      for (let i = 0; i < Math.min(domAudit.missingAltImages.length, 10); i++) {
+        const item = domAudit.missingAltImages[i];
+        findings.push(
+          buildProfileFinding({
+            id: `sneak-a11y-alt-${i}-${startedAt}`,
+            profileId: 'sneak-live-audit',
+            severity: 'warning',
+            category: 'accessibility',
+            message: `Image element missing alt attribute on live view (${item.selector})`,
+            evidence: [
+              {
+                kind: 'dom',
+                selector: item.selector,
+                snippet: sanitizeUntrusted(item.snippet),
+              },
+            ],
+            location: { file: currentUrl, selector: item.selector },
+          })
+        );
+      }
+
+      for (let i = 0; i < Math.min(domAudit.unlabeledInputs.length, 10); i++) {
+        const item = domAudit.unlabeledInputs[i];
+        findings.push(
+          buildProfileFinding({
+            id: `sneak-a11y-input-${i}-${startedAt}`,
+            profileId: 'sneak-live-audit',
+            severity: 'warning',
+            category: 'accessibility',
+            message: `Form control lacks an associated label or aria-label (${item.selector})`,
+            evidence: [
+              {
+                kind: 'dom',
+                selector: item.selector,
+                snippet: sanitizeUntrusted(item.snippet),
+              },
+            ],
+            location: { file: currentUrl, selector: item.selector },
+          })
+        );
+      }
+
+      for (let i = 0; i < Math.min(domAudit.emptyInteractive.length, 10); i++) {
+        const item = domAudit.emptyInteractive[i];
+        findings.push(
+          buildProfileFinding({
+            id: `sneak-a11y-empty-${i}-${startedAt}`,
+            profileId: 'sneak-live-audit',
+            severity: 'warning',
+            category: 'accessibility',
+            message: `Interactive control has an empty accessible name (${item.selector})`,
+            evidence: [
+              {
+                kind: 'dom',
+                selector: item.selector,
+                snippet: sanitizeUntrusted(item.snippet),
+              },
+            ],
+            location: { file: currentUrl, selector: item.selector },
+          })
+        );
+      }
+    }
+
+    if (enabledChecks.has('touch') && domAudit.smallTouchTargets.length > 0) {
+      const sample = domAudit.smallTouchTargets[0];
+      findings.push(
+        buildProfileFinding({
+          id: `sneak-touch-targets-${startedAt}`,
+          profileId: 'sneak-live-audit',
+          severity: 'warning',
+          category: 'accessibility',
+          message: `Found ${domAudit.smallTouchTargets.length} mobile touch target(s) smaller than 44x44px (smallest sample: ${sample.width}x${sample.height}px)`,
+          evidence: [
+            {
+              kind: 'metric',
+              name: 'touch-target-count-below-44px',
+              value: domAudit.smallTouchTargets.length,
+              unit: 'elements',
+              threshold: 0,
+            },
+          ],
+          location: { file: currentUrl, selector: sample.selector },
+        })
+      );
+    }
+
+    if (enabledChecks.has('security') && domAudit.unsafeBlankLinks.length > 0) {
+      const sample = domAudit.unsafeBlankLinks[0];
+      findings.push(
+        buildProfileFinding({
+          id: `sneak-security-tabnab-${startedAt}`,
+          profileId: 'sneak-live-audit',
+          severity: 'info',
+          category: 'security',
+          message: `Found ${domAudit.unsafeBlankLinks.length} target="_blank" link(s) missing rel="noopener"`,
+          evidence: [
+            {
+              kind: 'dom',
+              selector: sample.selector,
+              snippet: sanitizeUntrusted(sample.snippet),
+            },
+          ],
+          location: { file: currentUrl, selector: sample.selector },
+        })
+      );
+    }
+
+    const endTime = Date.now();
+    const syntheticProfile: ProfileResult = {
+      profileId: 'sneak-live-audit',
+      profileName: 'Sneak Live DOM Audit',
+      success: findings.every((f) => f.severity !== 'error'),
+      startTime: startedAt,
+      endTime,
+      duration: endTime - startedAt,
+      findings,
+      screenshots: [],
+      metadata: {
+        browserEngine: session.browserName,
+        browserVersion: 'live-session',
+        nodeVersion: process.version,
+      },
+    };
+    const scoreResult = calculateResilienceScore([syntheticProfile], findings);
+
+    return {
+      sessionId,
+      url: currentUrl,
+      title: sanitizeUntrusted(title).text,
+      auditedAt: new Date(endTime).toISOString(),
+      findings,
+      resilienceScore: scoreResult.score,
+      grade: scoreResult.grade,
+      consoleErrorsTotal: session.consoleEntries.filter((e) => e.level !== 'warning').length,
+      failedRequestsTotal: session.failedRequests.length,
+    };
+  }
+
+  async runScript(
+    sessionId: string,
+    actions: SneakAction[],
+    options: { stopOnFailure?: boolean } = {}
+  ): Promise<{
+    sessionId: string;
+    steps: SneakStepFeedback[];
+    allPassed: boolean;
+    stoppedEarly: boolean;
+  }> {
+    this.requireSession(sessionId);
+    const stopOnFailure = options.stopOnFailure ?? true;
+    const steps: SneakStepFeedback[] = [];
+    let stoppedEarly = false;
+
+    for (const action of actions) {
+      const stepFeedback = await this.act(sessionId, action);
+      steps.push(stepFeedback);
+      if (!stepFeedback.passed && stopOnFailure) {
+        stoppedEarly = true;
+        break;
+      }
+    }
+
+    return {
+      sessionId,
+      steps,
+      allPassed: steps.every((s) => s.passed),
+      stoppedEarly,
+    };
   }
 }
