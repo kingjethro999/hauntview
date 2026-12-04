@@ -33,5 +33,13 @@ pnpm install
 pnpm dev        # web UI at http://localhost:3000
 pnpm mcp        # MCP server (stdio)
 pnpm typecheck  # TypeScript check
-pnpm test       # unit + property tests
+pnpm test       # unit + property + live browser integration tests
 ```
+
+## Architecture Modules (36 Profiles & Agent Execution)
+
+- **`src/profiles/` (36 profiles):** Viewports (`mobile`, `tablet`, `desktop`, `mobile-iphone15`, `mobile-android`, `tablet-ipad`, `desktop-1080p`, `desktop-4k`), Accessibility (`a11y-screenreader`, `a11y-keyboard`, `a11y-visual`, `a11y-cognitive`), i18n (`i18n-rtl`, `i18n-cjk`, `i18n-mixed`), Browser engines & modes (`browser-webkit`, `browser-firefox`, `browser-edge`, `browser-legacy`, `browser-mobile-safari`, `browser-dark-mode`, `browser-forced-colors`, `browser-zoom-reflow`, `browser-privacy-strict`, `browser-print`), Resilience & Faults (`image-failure`, `font-failure`, `js-disabled`, `reduced-motion`, `offline`, `broken-links`, `network-resilience`, `form-resilience`), Performance (`performance`), Console (`console-errors`), and Security (`security-hygiene`).
+- **`src/core/site-crawler.ts` (`SiteCrawler`):** Same-origin BFS crawler with URL normalization, SSRF validation, depth/page bounds, site-wide deduplication, and `worstPages` ranking.
+- **`src/core/sneak-session.ts` (`SneakSessionManager`):** Stateful Playwright sessions with bounded ring buffers (`console`, `pageerror`, `response >= 400`, `requestfailed`), per-step telemetry deltas, deterministic actions/assertions, live DOM `inspect()`, and live in-place `auditCurrentPage()`.
+- **`src/core/resilience-scorer.ts` & `quality-gate.ts`:** Deterministic `0-100` scoring, `A+`–`F` grades, `.hauntrc.json` suppressions (`suppression-engine.ts`), and CI pass/fail evaluation.
+- **`src/mcp/register-tools.ts` (14 MCP tools):** Profile execution, run queries/comparisons, multi-format exports (including SARIF 2.1.0), `crawl-site`, and `sneak-start` / `sneak-act` / `sneak-inspect` / `sneak-audit` / `sneak-close`.

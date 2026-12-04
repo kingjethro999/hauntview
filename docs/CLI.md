@@ -75,16 +75,18 @@ npx skills add kingjethro999/hauntview
 
 ## 2. Command Overview
 
-| Command               | Description                                                            |
-| :-------------------- | :--------------------------------------------------------------------- |
-| `haunt <url>`         | Execute testing rites against the specified URL                        |
-| `haunt setup`         | Interactive wizard to configure defaults (outputs, paths, concurrency) |
-| `haunt setup --show`  | Display current saved configuration and file path                      |
-| `haunt setup --reset` | Reset configuration to factory defaults                                |
-| `haunt doctor`        | System diagnostics: Node version, browsers, hardware capability        |
-| `haunt self-update`   | Update CLI to the latest GitHub Release (aliases: `update`, `upgrade`) |
-| `haunt --help`        | Display CLI help and flag reference                                    |
-| `haunt --version`     | Display current HauntView version                                      |
+| Command               | Description                                                                 |
+| :-------------------- | :-------------------------------------------------------------------------- |
+| `haunt <url>`         | Execute testing rites against the specified URL                             |
+| `haunt crawl <url>`   | Multi-page same-origin BFS crawler (`prowl` alias) with site scoring        |
+| `haunt sneak <url>`   | Stateful interactive browser step runner with live console/network feedback |
+| `haunt setup`         | Interactive wizard to configure defaults (outputs, paths, concurrency)      |
+| `haunt setup --show`  | Display current saved configuration and file path                           |
+| `haunt setup --reset` | Reset configuration to factory defaults                                     |
+| `haunt doctor`        | System diagnostics: Node version, browsers, hardware capability             |
+| `haunt self-update`   | Update CLI to the latest GitHub Release (aliases: `update`, `upgrade`)      |
+| `haunt --help`        | Display CLI help and flag reference                                         |
+| `haunt --version`     | Display current HauntView version                                           |
 
 ---
 
@@ -133,15 +135,15 @@ haunt https://example.com \
 
 You can filter which profiles execute by specifying direct flags, category shortcuts, or `--tag`:
 
-| Category / Flag                 | Description                            | Included Profiles                                                                                                |
-| :------------------------------ | :------------------------------------- | :--------------------------------------------------------------------------------------------------------------- |
-| `--tag <tags>`, `--tags <tags>` | Comma-separated tags or profile IDs    | User-specified tags (e.g. `a11y,resilience,mobile`)                                                              |
-| `--a11y`, `--accessibility`     | All accessibility testing rites        | `a11y-screenreader`, `a11y-keyboard`, `a11y-visual`, `a11y-cognitive`                                            |
-| `--resilience`                  | All resilience & recovery rites        | `offline`, `broken-links`, `network-resilience`, `form-resilience`                                               |
-| `--devices`                     | All responsive device viewports        | `mobile`, `tablet`, `desktop`, `mobile-iphone15`, `mobile-android`, `tablet-ipad`, `desktop-1080p`, `desktop-4k` |
-| `--browsers`                    | All browser engine compatibility rites | `browser-webkit`, `browser-firefox`, `browser-edge`, `browser-legacy`                                            |
-| `--i18n`                        | All internationalization rites         | `i18n-rtl`, `i18n-cjk`, `i18n-mixed`                                                                             |
-| `--faults`                      | Environmental fault injection rites    | `image-failure`, `font-failure`, `js-disabled`, `reduced-motion`                                                 |
+| Category / Flag                 | Description                                   | Included Profiles                                                                                                                                                                                              |
+| :------------------------------ | :-------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--tag <tags>`, `--tags <tags>` | Comma-separated tags or profile IDs           | User-specified tags (e.g. `a11y,resilience,mobile`)                                                                                                                                                            |
+| `--a11y`, `--accessibility`     | All accessibility testing rites               | `a11y-screenreader`, `a11y-keyboard`, `a11y-visual`, `a11y-cognitive`                                                                                                                                          |
+| `--resilience`                  | All resilience & recovery rites               | `offline`, `broken-links`, `network-resilience`, `form-resilience`                                                                                                                                             |
+| `--devices`                     | All responsive device viewports               | `mobile`, `tablet`, `desktop`, `mobile-iphone15`, `mobile-android`, `tablet-ipad`, `desktop-1080p`, `desktop-4k`                                                                                               |
+| `--browsers`                    | All browser engine & mode compatibility rites | `browser-webkit`, `browser-firefox`, `browser-edge`, `browser-legacy`, `browser-mobile-safari`, `browser-dark-mode`, `browser-forced-colors`, `browser-zoom-reflow`, `browser-privacy-strict`, `browser-print` |
+| `--i18n`                        | All internationalization rites                | `i18n-rtl`, `i18n-cjk`, `i18n-mixed`                                                                                                                                                                           |
+| `--faults`                      | Environmental fault injection rites           | `image-failure`, `font-failure`, `js-disabled`, `reduced-motion`                                                                                                                                               |
 
 ##### Direct Profile Flags
 
@@ -170,6 +172,12 @@ You can filter which profiles execute by specifying direct flags, category short
 - `--browser-firefox`, `--firefox`: Firefox engine rendering
 - `--browser-edge`, `--edge`: Microsoft Edge compatibility
 - `--browser-legacy`: Legacy browser CSS & JS compatibility
+- `--browser-mobile-safari`: iOS WebKit mobile viewport (`<16px` input auto-zoom, `100vh`, safe-area padding)
+- `--browser-dark-mode`: Emulated `prefers-color-scheme: dark` contrast and light-surface flash detection
+- `--browser-forced-colors`: Windows `forced-colors: active` High Contrast borders, SVG `currentColor`, focus outlines
+- `--browser-zoom-reflow`: WCAG 1.4.10 320px viewport reflow and 200% font-scale clipping detection
+- `--browser-privacy-strict`: Denies `localStorage`/`sessionStorage`/`document.cookie` to detect uncaught privacy crashes
+- `--browser-print`: Emulates `@media print` to detect hidden body content and low-contrast print text
 - `--mobile-iphone15`: iPhone 15 Pro viewport (390×844, 3x DPR)
 - `--mobile-android`: Samsung Galaxy S23 viewport (360×800, 2x DPR)
 - `--tablet-ipad`: iPad Pro 12.9" viewport (1024×1366, 2x DPR)
@@ -178,15 +186,19 @@ You can filter which profiles execute by specifying direct flags, category short
 
 #### General CLI Flags
 
-| Flag                       | Short | Description                                            | Default                        |
-| :------------------------- | :---- | :----------------------------------------------------- | :----------------------------- |
-| `--output <formats>`       | `-o`  | Comma-separated list of formats (`zip`, `html`, `md`)  | From saved config (`zip,html`) |
-| `--out-dir <path>`         | `-d`  | Output directory (supports `.`, absolute, `~`)         | From saved config (`.`)        |
-| `--profiles <ids>`         | `-p`  | Comma-separated profile IDs to execute                 | All 29 profiles                |
-| `--concurrency`            | `-c`  | Enable concurrent profile execution                    | From saved config              |
-| `--no-concurrency`         |       | Force sequential profile execution                     | False                          |
-| `--concurrency-amount <n>` | `-a`  | Worker concurrency pool size (subject to hardware cap) | From saved config (`2`)        |
-| `--yes`                    | `-y`  | Skip interactive prompts and accept saved defaults     | `false`                        |
+| Flag                       | Short | Description                                                                 | Default                        |
+| :------------------------- | :---- | :-------------------------------------------------------------------------- | :----------------------------- |
+| `--output <formats>`       | `-o`  | Comma-separated list of formats (`zip`, `html`, `md`, `json`, `sarif`)      | From saved config (`zip,html`) |
+| `--sarif`                  |       | Write a SARIF 2.1.0 report alongside configured exports                     | `false`                        |
+| `--fail-on <level>`        |       | CI quality gate severity threshold (`error`, `warning`, `info`, `none`)     | `error` (when configured)      |
+| `--min-score <n>`          |       | Fail CI exit code if resilience score drops below `0-100`                   | Unset                          |
+| `--config <path>`          |       | Explicit `.hauntrc.json` / `haunt.config.json` path (supports suppressions) | Auto-discovered                |
+| `--out-dir <path>`         | `-d`  | Output directory (supports `.`, absolute, `~`)                              | From saved config (`.`)        |
+| `--profiles <ids>`         | `-p`  | Comma-separated profile IDs to execute                                      | All 36 profiles                |
+| `--concurrency`            | `-c`  | Enable concurrent profile execution                                         | From saved config              |
+| `--no-concurrency`         |       | Force sequential profile execution                                          | False                          |
+| `--concurrency-amount <n>` | `-a`  | Worker concurrency pool size (subject to hardware cap)                      | From saved config (`2`)        |
+| `--yes`                    | `-y`  | Skip interactive prompts and accept saved defaults                          | `false`                        |
 
 ---
 
@@ -297,7 +309,7 @@ sudo npx playwright install-deps
 
 ## 8. Export Formats & Why PDF is Web-Only
 
-The CLI supports three export formats:
+The CLI supports five export formats (`zip`, `html`, `md`, `json`, `sarif`):
 
 1. **Zip Archive (`.zip`)**: A self-contained bundle containing:
    - Full interactive HTML report
@@ -306,6 +318,45 @@ The CLI supports three export formats:
    - Machine-readable JSON manifest
 2. **HTML Report (`.html`)**: Single-file Victorian Parlour report with embedded SVG icons, CSS styling, and client-side filterable finding tables.
 3. **Markdown Report (`.md`)**: GitHub-flavored markdown report structured for issue trackers, pull requests, and PR comments.
+4. **JSON / SARIF 2.1.0 (`.json`, `.sarif`)**: Structured JSON report data and OASIS SARIF 2.1.0 findings output compatible with GitHub Code Scanning.
+
+---
+
+## 9. Multi-Page Crawling (`haunt crawl` / `haunt prowl`)
+
+Crawl same-origin routes via breadth-first search (`SiteCrawler`), run HauntView profiles across discovered pages, deduplicate findings site-wide, and rank the lowest-scoring pages:
+
+```bash
+haunt crawl https://example.com \
+  --max-pages 15 \
+  --max-depth 2 \
+  --profiles desktop,mobile,a11y \
+  --exclude /admin/ /logout \
+  --fail-on error \
+  --min-score 80 \
+  --out ./crawl-report.json
+```
+
+---
+
+## 10. Interactive Browser Sessions (`haunt sneak`)
+
+Drive deterministic stateful user journeys while recording per-step console errors, failed network responses, DOM snapshots, and live in-place audits:
+
+```bash
+haunt sneak https://example.com/checkout \
+  --viewport 390x844 \
+  --dark \
+  --step "fill:#email=tester@example.com" \
+  --step "click:#pay-btn" \
+  --step "wait:#confirmation" \
+  --step "assert:text:#status=Order Confirmed" \
+  --step "assert:no-console-errors" \
+  --audit \
+  --inspect
+```
+
+Supported inline `--step` verbs: `goto:<url>`, `click:<sel>`, `fill:<sel>=<val>`, `type:<sel>=<text>`, `press:[sel:]<key>`, `select:<sel>=<val>`, `hover:<sel>`, `scroll:<up|down|top|bottom|sel>`, `wait:<ms|sel>`, `assert:visible:<sel>`, `assert:hidden:<sel>`, `assert:text:<sel>=<expected>`, `assert:url:<pattern>`, `assert:no-console-errors`, `assert:no-failed-requests`, `screenshot[:label]`, `snapshot`, or `--script flow.json`.
 
 ### Why PDF Export is Web-Only
 
@@ -315,7 +366,7 @@ Implementing headless PDF generation in the CLI would require launching an addit
 
 ---
 
-## 9. Extensive Windows & Unix System Support
+## 11. Extensive Windows & Unix System Support
 
 HauntView provides first-class support tailored to the unique characteristics of Windows (win32) and Unix environments (Linux, macOS, BSD, WSL).
 
