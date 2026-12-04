@@ -109,16 +109,34 @@ haunt https://example.com \\
 
 | Flag | Short | Description | Default |
 | :--- | :--- | :--- | :--- |
-| \`--output <formats>\` | \`-o\` | Comma-separated formats (\`zip\`, \`html\`, \`md\`, \`json\`) | From saved config (\`zip,html\`) |
+| \`--output <formats>\` | \`-o\` | Comma-separated formats (\`zip\`, \`html\`, \`md\`, \`json\`, \`sarif\`) | From saved config (\`zip,html\`) |
+| \`--sarif\` | | Also emit SARIF 2.1.0 output | False |
+| \`--fail-on <level>\` | | CI quality gate threshold (\`error\`, \`warning\`, \`info\`, \`none\`) | Error (when gated) |
+| \`--min-score <n>\` | | Fail CI gate if resilience score is below \`0-100\` | Unset |
+| \`--config <path>\` | | Explicit \`.hauntrc.json\` suppression/gate config | Auto-discovered |
 | \`--out-dir <path>\` | \`-d\` | Destination directory (\`.\`, \`~\`, or absolute path) | From saved config (\`.\`) |
-| \`--profiles <ids>\` | \`-p\` | Comma-separated profile IDs to execute | All 29 profiles |
+| \`--profiles <ids>\` | \`-p\` | Comma-separated profile IDs to execute | All 36 profiles |
 | \`--concurrency\` | \`-c\` | Enable concurrent profile execution | From saved config |
 | \`--no-concurrency\` | | Force sequential profile execution | False |
 | \`--concurrency-amount <n>\` | \`-a\` | Worker pool concurrency limit | From saved config (\`2\`) |
 | \`--interactive\` | \`-i\` | Prompt for output formats interactively | False |
 | \`--yes\` | \`-y\` | Non-interactive mode, skip prompts | False |
 
-### 2.6 CLI Setup & Diagnostics
+### 2.6 Multi-Page Crawling (\`haunt crawl\` / \`haunt prowl\`) & Interactive Agent Sessions (\`haunt sneak\`)
+
+\`\`\`bash
+# Crawl up to 15 same-origin routes at depth 2
+haunt crawl https://example.com --max-pages 15 --max-depth 2 --fail-on error
+
+# Stateful interactive step session with live console/network deltas & DOM audit
+haunt sneak https://example.com/checkout \\
+  --step "fill:#email=user@test.dev" \\
+  --step "click:#submit" \\
+  --step "assert:no-console-errors" \\
+  --audit
+\`\`\`
+
+### 2.7 CLI Setup & Diagnostics
 
 \`\`\`bash
 # Interactive setup wizard to configure defaults
@@ -138,7 +156,7 @@ haunt self-update
 # (Aliases: haunt update, haunt upgrade)
 \`\`\`
 
-### 2.7 Exit Codes
+### 2.8 Exit Codes
 
 - **\`0\`**: Success. All requested profiles executed and zero error-severity findings were discovered.
 - **\`1\`**: Test failure. One or more error-severity findings were discovered (ideal for CI test gates).
@@ -146,7 +164,7 @@ haunt self-update
 
 ---
 
-## 3. The 29 Testing Profiles
+## 3. The 36 Testing Profiles
 
 ### Device Compatibility (8 Profiles)
 - **\`mobile\`**: Canonical mobile viewport (390×844, 48px touch target validation).
@@ -175,14 +193,21 @@ haunt self-update
 - **\`i18n-cjk\`**: Japanese (ja-JP) CJK font stack rendering and word-break boundary behavior.
 - **\`i18n-mixed\`**: Mixed script support (Hindi Devanagari + Latin numerals and punctuation).
 
-### Browser Engines (4 Profiles)
+### Browser Engines & Compatibility Modes (10 Profiles)
 - **\`browser-webkit\`**: Safari / WebKit engine compatibility.
 - **\`browser-firefox\`**: Mozilla Firefox Gecko engine rendering.
 - **\`browser-edge\`**: Microsoft Edge Chromium compatibility.
 - **\`browser-legacy\`**: Legacy browser CSS Custom Properties and Grid fallbacks.
+- **\`browser-mobile-safari\`**: iOS WebKit checks (\`<16px\` input zoom triggers, \`100vh\`, safe-area padding).
+- **\`browser-dark-mode\`**: Emulated \`prefers-color-scheme: dark\` contrast and light-surface flash detection.
+- **\`browser-forced-colors\`**: Windows High Contrast (\`forced-colors: active\`) borders, SVGs, and focus outlines.
+- **\`browser-zoom-reflow\`**: WCAG 1.4.10 320px viewport reflow and 200% font-scale clipping checks.
+- **\`browser-privacy-strict\`**: Blocks \`localStorage\`, \`sessionStorage\`, and cookies to expose uncaught privacy crashes.
+- **\`browser-print\`**: Emulates \`@media print\` to catch hidden body content and invisible print typography.
 
-### Performance & Security (2 Profiles)
+### Performance, Console & Security (3 Profiles)
 - **\`performance\`**: Core Web Vitals (FCP < 1.8s, LCP < 2.5s, CLS < 0.1) and render-blocking scripts.
+- **\`console-errors\`**: Uncaught runtime page exceptions and console error telemetry.
 - **\`security-hygiene\`**: HTTP headers audit (CSP, HSTS, X-Frame-Options, X-Content-Type-Options).
 
 ### Environmental Chaos (4 Profiles)
@@ -294,14 +319,22 @@ Connect any MCP client over Server-Sent Events directly to the hosted engine —
 
 ## 5. Model Context Protocol Tools Reference
 
-HauntView registers 6 tools on the MCP server:
+HauntView registers 14 tools on the MCP server:
 
-1. **\`list-test-profiles\`**: Returns all 29 testing profiles, viewports, and timeout matrices.
-2. **\`run-test-profile\`**: Executes testing profiles against a URL. Arguments: \`url\` (required), \`profileId\` (optional).
+1. **\`list-test-profiles\`**: Returns all 36 testing profiles, viewports, and timeout matrices.
+2. **\`run-test-profile\`**: Executes testing profiles against a URL. Arguments: \`url\` (required), \`profileId\` or \`profiles[]\`, \`concurrency\`.
 3. **\`get-run-status\`**: Checks execution progress and severity counters for an active or completed run.
 4. **\`get-latest-report\`**: Retrieves the full structured JSON report from the most recent run.
 5. **\`compare-runs\`**: Computes visual and finding regressions between two runs (\`runId1\`, \`runId2\`).
-6. **\`export-report\`**: Generates HTML Grimoire, Markdown, or JSON export documents.
+6. **\`export-report\`**: Generates HTML Grimoire, Markdown, JSON, or SARIF 2.1.0 exports.
+7. **\`list-runs\`**: Lists persisted runs with severity, date, and URL filters.
+8. **\`get-run-findings\`**: Queries evidence-backed findings for a run by severity, category, or profile ID.
+9. **\`crawl-site\`**: Multi-page same-origin BFS crawler ("The Prowl") with site-wide deduplication and \`worstPages\` ranking.
+10. **\`sneak-start\`**: Opens a stateful interactive Playwright session ("The Sneak") with live console and network capture.
+11. **\`sneak-act\`**: Executes deterministic actions (\`click\`, \`fill\`, \`type\`, \`press\`, \`select\`, \`hover\`, \`scroll\`, \`wait\`, \`assert\`, \`goto\`, \`screenshot\`, \`snapshot\`) with per-step telemetry deltas.
+12. **\`sneak-inspect\`**: Extracts live DOM landmarks, interactive selectors, horizontal overflow, and sanitized text preview.
+13. **\`sneak-audit\`**: Audits the current interacted DOM without reloading, returning evidence-backed findings and a resilience score.
+14. **\`sneak-close\`**: Closes a specific or all active Sneak sessions.
 
 ---
 
@@ -318,7 +351,7 @@ pnpm install
 # 3. Start local development server (Victorian Parlour UI at http://localhost:3000)
 pnpm dev
 
-# 4. Run test suites (40 Jest suites, 218 tests)
+# 4. Run test suites (unit, property, & live browser integration)
 pnpm test
 
 # 5. Build standalone CLI bundle
