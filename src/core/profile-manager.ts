@@ -179,6 +179,62 @@ const PROFILES: ProfileConfig[] = [
     timeout: 30000,
     retries: 1,
   },
+  {
+    id: 'browser-mobile-safari',
+    name: 'Browser - Mobile Safari',
+    description: 'iOS Safari / WebKit mobile viewport (input zoom, 100vh, safe area)',
+    enabled: true,
+    viewport: { width: 390, height: 844, deviceScaleFactor: 3, isMobile: true, hasTouch: true },
+    userAgent:
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1',
+    timeout: 30000,
+    retries: 1,
+  },
+  {
+    id: 'browser-dark-mode',
+    name: 'Browser - Dark Mode',
+    description: 'Emulates prefers-color-scheme: dark for surface adaptation & contrast',
+    enabled: true,
+    viewport: { width: 1280, height: 800, deviceScaleFactor: 1, isMobile: false, hasTouch: false },
+    timeout: 30000,
+    retries: 1,
+  },
+  {
+    id: 'browser-forced-colors',
+    name: 'Browser - Forced Colors',
+    description: 'Emulates Windows High Contrast (forced-colors: active) outlines & SVGs',
+    enabled: true,
+    viewport: { width: 1280, height: 800, deviceScaleFactor: 1, isMobile: false, hasTouch: false },
+    timeout: 30000,
+    retries: 1,
+  },
+  {
+    id: 'browser-zoom-reflow',
+    name: 'Browser - 200% Zoom & Reflow',
+    description: 'Tests WCAG 1.4.4/1.4.10 320px reflow and 200% text scaling',
+    enabled: true,
+    viewport: { width: 320, height: 640, deviceScaleFactor: 1, isMobile: true, hasTouch: true },
+    timeout: 30000,
+    retries: 1,
+  },
+  {
+    id: 'browser-privacy-strict',
+    name: 'Browser - Strict Privacy',
+    description: 'Blocks localStorage/sessionStorage & SWs to simulate Safari ITP / incognito',
+    enabled: true,
+    viewport: { width: 1280, height: 800, deviceScaleFactor: 1, isMobile: false, hasTouch: false },
+    timeout: 30000,
+    retries: 1,
+  },
+  {
+    id: 'browser-print',
+    name: 'Browser - Print Media',
+    description: 'Emulates @media print to detect hidden content & 794px width overflow',
+    enabled: true,
+    viewport: { width: 1280, height: 800, deviceScaleFactor: 1, isMobile: false, hasTouch: false },
+    timeout: 30000,
+    retries: 1,
+  },
 
   // Performance & Console profiles
   {
@@ -478,6 +534,17 @@ export class ProfileManager {
         expanded.add('a11y-keyboard');
         expanded.add('a11y-visual');
         expanded.add('a11y-cognitive');
+      } else if (id === 'browsers') {
+        expanded.add('browser-webkit');
+        expanded.add('browser-firefox');
+        expanded.add('browser-edge');
+        expanded.add('browser-legacy');
+        expanded.add('browser-mobile-safari');
+        expanded.add('browser-dark-mode');
+        expanded.add('browser-forced-colors');
+        expanded.add('browser-zoom-reflow');
+        expanded.add('browser-privacy-strict');
+        expanded.add('browser-print');
       } else {
         expanded.add(id);
       }
