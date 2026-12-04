@@ -5,7 +5,11 @@
 
 import { z } from 'zod';
 import { validateTargetUrl } from '../lib/server/url-safety';
-import { Finding, ResilienceGrade, TestReport } from '../types/profiles';
+import { Finding, ProfileResult, ResilienceGrade, TestReport } from '../types/profiles';
+import { TestExecutionOptions } from '../types';
+import { FindingClassifier } from './finding-classifier';
+import { calculateResilienceScore } from './resilience-scorer';
+import { ReportStore } from './report-store';
 
 export const CrawlOptionsSchema = z.object({
   seedUrl: z.string().min(1),
@@ -251,4 +255,327 @@ export function extractLinksFromHtml(
   }
 
   return results;
+}
+
+export interface CrawlEngineAdapter {
+  executeTests(options: TestExecutionOptions): Promise<TestReport>;
+  cleanup?: () => Promise<void>;
+}
+
+export type CrawlLinkFetcher = (url: string, timeoutMs: number) => Promise<string>;
+
+export interface SiteCrawlerDeps {
+  engine?: CrawlEngineAdapter;
+  linkFetcher?: CrawlLinkFetcher;
+  saveReport?: (report: TestReport) => Promise<void> | void;
+}
+
+async function defaultLinkFetcher(url: string, timeoutMs: number): Promise<string> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  if (typeof timer.unref === 'function') {
+    timer.unref();
+  }
+  try {
+    const response = await fetch(url, {
+      method: 'GET',
+      redirect: 'follow',
+      signal: controller.signal,
+      headers: {
+        Accept: 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.8',
+      },
+    });
+    if (response.url) {
+      const redirectedSafety = validateTargetUrl(response.url, { allowLocal: true });
+      if (!redirectedSafety.valid) {
+        return '';
+      }
+    }
+    const contentType = response.headers.get('content-type') ?? '';
+    if (contentType && !/html|xhtml/i.test(contentType)) {
+      return '';
+    }
+    return await response.text();
+  } catch {
+    return '';
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function countFindings(findings: Finding[]): { error: number; warning: number; info: number } {
+  const counts = { error: 0, warning: 0, info: 0 };
+  for (const finding of findings) {
+    if (finding.severity === 'error') counts.error++;
+    else if (finding.severity === 'warning') counts.warning++;
+    else counts.info++;
+  }
+  return counts;
+}
+
+/**
+ * Breadth-first same-origin site crawler ("The Prowl") that discovers routes,
+ * runs HauntView testing profiles across each page, and aggregates findings
+ * and resilience scores across the site.
+ */
+export class SiteCrawler {
+  private readonly injectedEngine?: CrawlEngineAdapter;
+  private readonly linkFetcher: CrawlLinkFetcher;
+  private readonly saveReport?: (report: TestReport) => Promise<void> | void;
+
+  constructor(deps: SiteCrawlerDeps = {}) {
+    this.injectedEngine = deps.engine;
+    this.linkFetcher = deps.linkFetcher ?? defaultLinkFetcher;
+    this.saveReport = deps.saveReport;
+  }
+
+  async crawl(rawOptions: CrawlOptions): Promise<CrawlReport> {
+    const parsed = CrawlOptionsSchema.parse(rawOptions);
+    const seedCheck = validateTargetUrl(parsed.seedUrl, { allowLocal: true });
+    if (!seedCheck.valid || !seedCheck.normalizedUrl) {
+      throw new Error(`Invalid or unsafe crawl seed URL: ${seedCheck.error ?? parsed.seedUrl}`);
+    }
+
+    const respectQueryParams = parsed.respectQueryParams ?? false;
+    const normalizedSeed =
+      normalizeCrawlUrl(seedCheck.normalizedUrl, seedCheck.normalizedUrl, {
+        respectQueryParams,
+      }) ?? seedCheck.normalizedUrl;
+
+    const seedOrigin = new URL(normalizedSeed).origin;
+    const maxPages = Math.min(Math.max(parsed.maxPages ?? 10, 1), 50);
+    const maxDepth = Math.min(Math.max(parsed.maxDepth ?? 2, 0), 5);
+    const timeoutPerPageMs = parsed.timeoutPerPageMs ?? 30_000;
+    const profiles =
+      parsed.profiles && parsed.profiles.length > 0
+        ? parsed.profiles
+        : ['desktop', 'mobile', 'console-errors', 'accessibility-visual'];
+
+    let ownedEngine: CrawlEngineAdapter | undefined;
+    let engine = this.injectedEngine;
+    if (!engine) {
+      const { HauntViewEngine } = await import('../engine');
+      ownedEngine = new HauntViewEngine();
+      engine = ownedEngine;
+    }
+
+    const startTime = Date.now();
+    const pages: CrawlPageEntry[] = [];
+    const visited = new Set<string>();
+    const queued = new Set<string>([normalizedSeed]);
+    const discoveredUrls: string[] = [normalizedSeed];
+    const queue: Array<{ url: string; depth: number; parentUrl?: string }> = [
+      { url: normalizedSeed, depth: 0 },
+    ];
+    let aborted = false;
+
+    try {
+      while (queue.length > 0 && pages.length < maxPages) {
+        if (rawOptions.signal?.aborted) {
+          aborted = true;
+          break;
+        }
+
+        const current = queue.shift()!;
+        if (visited.has(current.url)) {
+          continue;
+        }
+        visited.add(current.url);
+
+        const pageIndex = pages.length + 1;
+        rawOptions.onPageProgress?.({
+          phase: 'testing',
+          url: current.url,
+          depth: current.depth,
+          index: pageIndex,
+          discoveredTotal: discoveredUrls.length,
+          maxPages,
+        });
+
+        const pageStart = Date.now();
+        let pageReport: TestReport | undefined;
+        let pageError: string | undefined;
+
+        try {
+          pageReport = await engine.executeTests({
+            url: current.url,
+            profiles,
+            concurrency: (parsed.concurrency ?? 1) > 1,
+            concurrencyAmount: parsed.concurrency ?? 1,
+            timeout: timeoutPerPageMs,
+            signal: rawOptions.signal,
+          });
+          if (parsed.saveToStore) {
+            if (this.saveReport) {
+              await this.saveReport(pageReport);
+            } else {
+              await ReportStore.saveReport(pageReport);
+            }
+          }
+        } catch (err) {
+          pageError = err instanceof Error ? err.message : String(err);
+        }
+
+        const pageFindings = pageReport
+          ? pageReport.profileResults.flatMap((pr) => pr.findings)
+          : [];
+        const pageScoreResult = calculateResilienceScore(
+          pageReport?.profileResults ?? [],
+          pageFindings
+        );
+        const pageCounts = countFindings(pageFindings);
+
+        let newlyDiscoveredLinks: string[] = [];
+        if (
+          current.depth < maxDepth &&
+          pages.length + 1 < maxPages &&
+          !rawOptions.signal?.aborted
+        ) {
+          rawOptions.onPageProgress?.({
+            phase: 'discovering',
+            url: current.url,
+            depth: current.depth,
+            index: pageIndex,
+            discoveredTotal: discoveredUrls.length,
+            maxPages,
+          });
+
+          const html = await this.linkFetcher(current.url, Math.min(timeoutPerPageMs, 15_000));
+          if (html) {
+            const candidates = extractLinksFromHtml(html, current.url, { respectQueryParams });
+            newlyDiscoveredLinks = candidates.filter((candidate) =>
+              isCrawlableHttpUrl(
+                candidate,
+                seedOrigin,
+                parsed.includePatterns,
+                parsed.excludePatterns,
+                { allowLocal: true }
+              )
+            );
+            for (const link of newlyDiscoveredLinks) {
+              if (!visited.has(link) && !queued.has(link) && discoveredUrls.length < maxPages * 4) {
+                queued.add(link);
+                discoveredUrls.push(link);
+                queue.push({
+                  url: link,
+                  depth: current.depth + 1,
+                  parentUrl: current.url,
+                });
+              }
+            }
+          }
+        }
+
+        const entry: CrawlPageEntry = {
+          url: current.url,
+          depth: current.depth,
+          parentUrl: current.parentUrl,
+          discoveredLinks: newlyDiscoveredLinks,
+          report: pageReport,
+          resilienceScore: pageError ? 0 : pageScoreResult.score,
+          grade: pageError ? 'F' : pageScoreResult.grade,
+          findingCounts: pageCounts,
+          durationMs: Date.now() - pageStart,
+          error: pageError,
+        };
+        pages.push(entry);
+
+        rawOptions.onPageProgress?.({
+          phase: pageError ? 'error' : 'completed',
+          url: current.url,
+          depth: current.depth,
+          index: pages.length,
+          discoveredTotal: discoveredUrls.length,
+          maxPages,
+          resilienceScore: entry.resilienceScore,
+          grade: entry.grade,
+          error: pageError,
+        });
+      }
+    } finally {
+      if (ownedEngine?.cleanup) {
+        await ownedEngine.cleanup();
+      }
+    }
+
+    const classifier = new FindingClassifier();
+    const allProfileResults: ProfileResult[] = [];
+    const allFindings: Finding[] = [];
+
+    for (const page of pages) {
+      if (!page.report) continue;
+      for (const pr of page.report.profileResults) {
+        allProfileResults.push(pr);
+        for (const f of pr.findings) {
+          allFindings.push({
+            ...f,
+            location: f.location ?? { file: page.url },
+            details: {
+              ...(f.details ?? {}),
+              pageUrl: page.url,
+            },
+          });
+        }
+      }
+    }
+
+    const deduplicatedFindings = classifier.deduplicateFindings(allFindings);
+    const siteCounts = countFindings(deduplicatedFindings);
+    const findingsByCategory: Record<string, number> = {};
+    for (const finding of deduplicatedFindings) {
+      const cat = finding.category || 'general';
+      findingsByCategory[cat] = (findingsByCategory[cat] ?? 0) + 1;
+    }
+
+    const scoreResult = calculateResilienceScore(allProfileResults, deduplicatedFindings);
+    const worstPages: CrawlWorstPage[] = [...pages]
+      .sort(
+        (a, b) =>
+          a.resilienceScore - b.resilienceScore || b.findingCounts.error - a.findingCounts.error
+      )
+      .map((page) => ({
+        url: page.url,
+        depth: page.depth,
+        resilienceScore: page.resilienceScore,
+        grade: page.grade,
+        errors: page.findingCounts.error,
+        warnings: page.findingCounts.warning,
+        info: page.findingCounts.info,
+      }));
+
+    const endTime = Date.now();
+    const pagesFailed = pages.filter((p) => Boolean(p.error)).length;
+    const totalProfiles = allProfileResults.length;
+    const successfulProfiles = allProfileResults.filter((pr) => pr.success).length;
+
+    return {
+      id: `crawl-${startTime}`,
+      seedUrl: normalizedSeed,
+      startTime,
+      endTime,
+      duration: endTime - startTime,
+      maxPages,
+      maxDepth,
+      profiles,
+      pagesAudited: pages.length,
+      pagesFailed,
+      discoveredUrls,
+      pages,
+      deduplicatedFindings,
+      worstPages,
+      summary: {
+        totalProfiles,
+        successfulProfiles,
+        failedProfiles: totalProfiles - successfulProfiles,
+        totalFindings: deduplicatedFindings.length,
+        findingsBySeverity: siteCounts,
+        findingsByCategory,
+        canonicalizedFindings: deduplicatedFindings.length,
+        resilienceScore: scoreResult.score,
+        grade: scoreResult.grade,
+        categoryScores: scoreResult.categoryScores,
+      },
+      aborted,
+    };
+  }
 }

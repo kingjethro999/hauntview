@@ -20,14 +20,18 @@ export { loadProjectConfig, PROJECT_CONFIG_FILENAMES, ProjectConfigSchema } from
 export type { LoadedProjectConfig, ProjectConfig } from './project-config';
 export {
   CrawlOptionsSchema,
+  SiteCrawler,
   extractLinksFromHtml,
   isCrawlableHttpUrl,
   normalizeCrawlUrl,
 } from './site-crawler';
 export type {
+  CrawlEngineAdapter,
+  CrawlLinkFetcher,
   CrawlOptions,
   CrawlPageEntry,
   CrawlProgressEvent,
   CrawlReport,
   CrawlWorstPage,
+  SiteCrawlerDeps,
 } from './site-crawler';
