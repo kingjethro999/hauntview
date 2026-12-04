@@ -25,7 +25,8 @@ function deriveRuleId(finding: Finding): string {
 }
 
 export class SarifReportGenerator implements ReportGenerator {
-  async generate(report: TestReport, _options: ReportOptions): Promise<GeneratedReport> {
+  async generate(report: TestReport, options?: ReportOptions): Promise<GeneratedReport> {
+    void options;
     const allFindings = report.profileResults.flatMap((r) => r.findings);
 
     const rulesMap = new Map<

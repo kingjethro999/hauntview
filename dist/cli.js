@@ -4,7 +4,7 @@
 import { Command } from "commander";
 
 // src/version.ts
-var VERSION = "0.7.9";
+var VERSION = "0.8.0";
 
 // src/cli/runner.ts
 import * as fs11 from "fs";
@@ -3110,7 +3110,8 @@ function deriveRuleId(finding) {
   return `${finding.profileId}.${finding.category || finding.id}`;
 }
 var SarifReportGenerator = class {
-  async generate(report, _options) {
+  async generate(report, options) {
+    void options;
     const allFindings = report.profileResults.flatMap((r) => r.findings);
     const rulesMap = /* @__PURE__ */ new Map();
     const results = allFindings.map((finding) => {
