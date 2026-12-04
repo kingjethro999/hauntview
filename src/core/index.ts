@@ -18,3 +18,16 @@ export type {
 } from './suppression-engine';
 export { loadProjectConfig, PROJECT_CONFIG_FILENAMES, ProjectConfigSchema } from './project-config';
 export type { LoadedProjectConfig, ProjectConfig } from './project-config';
+export {
+  CrawlOptionsSchema,
+  extractLinksFromHtml,
+  isCrawlableHttpUrl,
+  normalizeCrawlUrl,
+} from './site-crawler';
+export type {
+  CrawlOptions,
+  CrawlPageEntry,
+  CrawlProgressEvent,
+  CrawlReport,
+  CrawlWorstPage,
+} from './site-crawler';
