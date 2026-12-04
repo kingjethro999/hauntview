@@ -112,6 +112,42 @@ export const AVAILABLE_PROFILES: ProfileInfo[] = [
     description: 'IE 11 fallback detection',
     category: 'browser',
   },
+  {
+    id: 'browser-mobile-safari',
+    name: 'Mobile Safari',
+    description: 'iPhone WebKit viewport & touch',
+    category: 'browser',
+  },
+  {
+    id: 'browser-dark-mode',
+    name: 'Dark Mode',
+    description: 'prefers-color-scheme: dark audit',
+    category: 'browser',
+  },
+  {
+    id: 'browser-forced-colors',
+    name: 'High Contrast',
+    description: 'Windows forced-colors mode',
+    category: 'browser',
+  },
+  {
+    id: 'browser-zoom-reflow',
+    name: '200% Zoom Reflow',
+    description: 'WCAG 1.4.10 320px reflow check',
+    category: 'browser',
+  },
+  {
+    id: 'browser-privacy-strict',
+    name: 'Strict Privacy',
+    description: 'Blocked storage & cookies test',
+    category: 'browser',
+  },
+  {
+    id: 'browser-print',
+    name: 'Print Media',
+    description: '@media print layout & readability',
+    category: 'browser',
+  },
 
   // Performance & Failure Modes
   {
