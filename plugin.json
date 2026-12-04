@@ -1,8 +1,8 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "hauntview",
-  "version": "0.12.3",
-  "description": "Rehearse failure conditions against a website (mobile layout, blocked images and fonts, no JavaScript, offline, broken links, accessibility, security headers) and read evidence-backed findings across 29 testing profiles.",
+  "version": "0.12.4",
+  "description": "Rehearse failure conditions against a website (36 profiles including mobile/dark mode/forced-colors/zoom reflow/strict privacy/print), crawl multi-page routes with crawl-site, drive stateful agent flows with sneak-*, and inspect evidence-backed findings.",
   "author": {
     "name": "HauntView",
     "url": "https://github.com/kingjethro999/hauntview"
@@ -23,6 +23,9 @@
     "website resilience",
     "visual comparison",
     "security headers",
+    "multi-page crawl",
+    "interactive browser",
+    "dark mode",
     "haunt",
     "hauntview"
   ],

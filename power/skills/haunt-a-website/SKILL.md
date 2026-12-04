@@ -16,16 +16,19 @@ accurately, without embellishment.
   `{ ok: false, error: { code: 'INVALID_URL' } }`, relay the `hint` to the user.
 - Never submit credentials or personal data; rites are read-only observations.
 
-## Tools
+## Tools (14 MCP Tools)
 
-| Tool                                     | Purpose                                                                          |
-| ---------------------------------------- | -------------------------------------------------------------------------------- |
-| `list-test-profiles`                     | Discover the 29 available rites (16 canonical + 13 device/browser/i18n variants) |
-| `run-test-profile`                       | Execute one rite against a URL; returns a runId                                  |
-| `get-run-status`                         | Poll a long-running execution                                                    |
-| `get-run-findings` / `get-latest-report` | Read findings with evidence                                                      |
-| `compare-runs`                           | Diff two runs (e.g. before/after a fix)                                          |
-| `export-report`                          | Export html / markdown / json                                                    |
+| Tool                                                                          | Purpose                                                                                        |
+| ----------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `list-test-profiles`                                                          | Discover the 36 available rites (17 canonical + 19 device/browser/i18n variants)               |
+| `run-test-profile`                                                            | Execute one or more rites against a URL; returns a runId                                       |
+| `get-run-status`                                                              | Poll a long-running execution                                                                  |
+| `list-runs` / `get-run-findings`                                              | List persisted runs and filter evidence-backed findings                                        |
+| `get-latest-report`                                                           | Read full report data from the latest run                                                      |
+| `compare-runs`                                                                | Diff two runs (e.g. before/after a fix)                                                        |
+| `export-report`                                                               | Export html / markdown / json / sarif                                                          |
+| `crawl-site`                                                                  | Multi-page same-origin BFS crawl ("The Prowl") with site-wide deduplication                    |
+| `sneak-start` / `sneak-act` / `sneak-inspect` / `sneak-audit` / `sneak-close` | Stateful interactive browser session ("The Sneak") with live telemetry deltas & live DOM audit |
 
 ## Steps
 

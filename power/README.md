@@ -1,6 +1,6 @@
 # HauntView — Kiro Power
 
-Installable capability for Kiro to run 29 website resilience, accessibility, failure-mode, and visual regression testing profiles directly from conversational prompts.
+Installable capability for Kiro to run 36 website resilience, accessibility, failure-mode, and multi-browser compatibility profiles, multi-page site crawls (`crawl-site`), and interactive stateful browser sessions (`sneak-*`) directly from conversational prompts.
 
 ## Installation
 
@@ -39,6 +39,8 @@ curl -fsSL https://hauntview.onrender.com/install.sh | sh
 # irm https://hauntview.onrender.com/install.ps1 | iex
 
 haunt http://localhost:3000
+haunt crawl http://localhost:3000 --max-pages 10
+haunt sneak http://localhost:3000 --step "click:#submit" --audit
 ```
 
 ### Method 4: Install as an AI Agent Skill (`npx skills`)
