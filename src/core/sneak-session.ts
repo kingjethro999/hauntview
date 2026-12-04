@@ -22,11 +22,16 @@ import { sanitizeUntrusted } from '../types/contracts';
 import { getChromiumLaunchOptions } from './browser-launch';
 import { ScreenshotManager } from './screenshot-manager';
 import {
+  SneakAction,
+  SneakActionSchema,
   SneakConsoleEntry,
+  SneakDomElement,
+  SneakDomSnapshot,
   SneakFailedRequest,
   SneakSessionSummary,
   SneakStartOptions,
   SneakStartOptionsSchema,
+  SneakStepFeedback,
 } from './sneak-types';
 
 export type SneakBrowserName = 'chromium' | 'webkit' | 'firefox' | 'edge';
@@ -53,6 +58,8 @@ interface ActiveSession {
   stepCount: number;
   consoleEntries: SneakConsoleEntry[];
   failedRequests: SneakFailedRequest[];
+  consoleSeq: number;
+  failedRequestSeq: number;
   saveScreenshots: boolean;
   detachListeners: () => void;
 }
@@ -194,6 +201,7 @@ export class SneakSessionManager {
 
     const consoleEntries: SneakConsoleEntry[] = [];
     const failedRequests: SneakFailedRequest[] = [];
+    const sessionCounters = { consoleSeq: 0, failedRequestSeq: 0 };
     const sessionId = `sneak-${crypto.randomUUID().slice(0, 8)}`;
 
     try {
@@ -209,6 +217,7 @@ export class SneakSessionManager {
         const msgType = msg.type();
         if (msgType === 'error' || msgType === 'warning') {
           const text = sanitizeUntrusted(msg.text()).text;
+          sessionCounters.consoleSeq++;
           pushBounded(consoleEntries, {
             level: msgType,
             text,
@@ -220,6 +229,7 @@ export class SneakSessionManager {
 
       const onPageError = (err: Error): void => {
         const text = sanitizeUntrusted(err.message || String(err)).text;
+        sessionCounters.consoleSeq++;
         pushBounded(consoleEntries, {
           level: 'pageerror',
           text,
@@ -232,6 +242,7 @@ export class SneakSessionManager {
         const status = res.status();
         if (status >= 400) {
           const req = res.request();
+          sessionCounters.failedRequestSeq++;
           pushBounded(failedRequests, {
             url: sanitizeUntrusted(res.url()).text,
             method: req.method(),
@@ -243,6 +254,7 @@ export class SneakSessionManager {
       };
 
       const onRequestFailed = (req: PlaywrightRequest): void => {
+        sessionCounters.failedRequestSeq++;
         pushBounded(failedRequests, {
           url: sanitizeUntrusted(req.url()).text,
           method: req.method(),
@@ -289,6 +301,18 @@ export class SneakSessionManager {
         stepCount: 0,
         consoleEntries,
         failedRequests,
+        get consoleSeq() {
+          return sessionCounters.consoleSeq;
+        },
+        set consoleSeq(val: number) {
+          sessionCounters.consoleSeq = val;
+        },
+        get failedRequestSeq() {
+          return sessionCounters.failedRequestSeq;
+        },
+        set failedRequestSeq(val: number) {
+          sessionCounters.failedRequestSeq = val;
+        },
         saveScreenshots: parsed.saveScreenshots ?? false,
         detachListeners,
       };
@@ -337,6 +361,494 @@ export class SneakSessionManager {
     if (this.reaperTimer) {
       clearInterval(this.reaperTimer);
       this.reaperTimer = null;
+    }
+  }
+
+  private async captureSessionScreenshot(
+    session: ActiveSession,
+    label: string,
+    fullPage = false
+  ): Promise<string | undefined> {
+    try {
+      const mgr = this.getScreenshotManager();
+      await mgr.initialize();
+      const safeLabel = label.replace(/[^a-zA-Z0-9._-]/g, '-').slice(0, 48) || 'step';
+      const meta = await mgr.captureScreenshot(
+        session.page,
+        `sneak-${session.sessionId}-${safeLabel}`,
+        session.currentUrl,
+        {
+          width: session.viewport.width,
+          height: session.viewport.height,
+          isMobile: session.viewport.width <= 500,
+          hasTouch: session.viewport.width <= 768,
+        },
+        { fullPage }
+      );
+      return meta.fileName;
+    } catch {
+      return undefined;
+    }
+  }
+
+  async inspect(
+    sessionId: string,
+    options: { captureScreenshot?: boolean; fullPage?: boolean; includeText?: boolean } = {}
+  ): Promise<SneakDomSnapshot> {
+    const session = this.requireSession(sessionId);
+    const { page } = session;
+    session.lastActiveAt = Date.now();
+
+    const includeText = options.includeText ?? true;
+    const extracted = await page.evaluate((withText: boolean) => {
+      const vw = window.innerWidth || document.documentElement.clientWidth || 0;
+      const scrollHeight =
+        document.documentElement.scrollHeight || document.body?.scrollHeight || 0;
+      const scrollWidth = document.documentElement.scrollWidth || document.body?.scrollWidth || 0;
+      const horizontalOverflowPx = Math.max(0, Math.round(scrollWidth - vw));
+
+      const isVisible = (el: Element): boolean => {
+        const htmlEl = el as HTMLElement;
+        const style = window.getComputedStyle(el);
+        if (style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') {
+          return false;
+        }
+        if (htmlEl.offsetWidth === 0 && htmlEl.offsetHeight === 0 && style.position !== 'fixed') {
+          return false;
+        }
+        return true;
+      };
+
+      const buildSelector = (el: Element): string => {
+        const htmlEl = el as HTMLElement;
+        const tag = el.tagName.toLowerCase();
+        if (htmlEl.id) {
+          return `#${htmlEl.id}`;
+        }
+        const testId = el.getAttribute('data-testid');
+        if (testId) {
+          return `${tag}[data-testid="${testId}"]`;
+        }
+        const nameAttr = el.getAttribute('name');
+        if (nameAttr) {
+          return `${tag}[name="${nameAttr}"]`;
+        }
+        let nth = 1;
+        let sibling = el.previousElementSibling;
+        while (sibling) {
+          if (sibling.tagName === el.tagName) {
+            nth++;
+          }
+          sibling = sibling.previousElementSibling;
+        }
+        return `${tag}:nth-of-type(${nth})`;
+      };
+
+      const landmarkSelector =
+        'header, nav, main, footer, aside, [role="banner"], [role="navigation"], [role="main"], [role="contentinfo"]';
+      const landmarks = Array.from(document.querySelectorAll(landmarkSelector))
+        .slice(0, 25)
+        .map((el) => ({
+          tag: el.tagName.toLowerCase(),
+          role: el.getAttribute('role') || undefined,
+          label: el.getAttribute('aria-label') || undefined,
+        }));
+
+      const interactiveSelector =
+        'a[href], button, input, select, textarea, [role="button"], [role="link"], [tabindex]';
+      const interactiveElements: Array<{
+        tag: string;
+        role?: string;
+        id?: string;
+        name?: string;
+        type?: string;
+        text: string;
+        ariaLabel?: string;
+        href?: string;
+        selector: string;
+        disabled?: boolean;
+      }> = [];
+
+      for (const el of Array.from(document.querySelectorAll(interactiveSelector))) {
+        if (interactiveElements.length >= 60) break;
+        if (!isVisible(el)) continue;
+        const htmlEl = el as HTMLElement & { disabled?: boolean; type?: string; value?: string };
+        const rawText = (
+          el.textContent ||
+          el.getAttribute('aria-label') ||
+          el.getAttribute('placeholder') ||
+          htmlEl.value ||
+          ''
+        )
+          .replace(/\s+/g, ' ')
+          .trim()
+          .slice(0, 120);
+
+        interactiveElements.push({
+          tag: el.tagName.toLowerCase(),
+          role: el.getAttribute('role') || undefined,
+          id: htmlEl.id || undefined,
+          name: el.getAttribute('name') || undefined,
+          type: htmlEl.type || undefined,
+          text: rawText,
+          ariaLabel: el.getAttribute('aria-label') || undefined,
+          href: el.getAttribute('href') || undefined,
+          selector: buildSelector(el),
+          disabled: Boolean(htmlEl.disabled || el.getAttribute('aria-disabled') === 'true'),
+        });
+      }
+
+      const rawBodyText = withText
+        ? (document.body?.innerText || document.body?.textContent || '')
+            .replace(/\s+/g, ' ')
+            .trim()
+            .slice(0, 1500)
+        : '';
+
+      return {
+        scrollHeight,
+        scrollWidth,
+        horizontalOverflowPx,
+        landmarks,
+        interactiveElements,
+        rawBodyText,
+      };
+    }, includeText);
+
+    const title = await page.title().catch(() => session.title);
+    const currentUrl = typeof page.url === 'function' ? page.url() : session.currentUrl;
+    session.currentUrl = currentUrl;
+    session.title = title;
+
+    let screenshotPath: string | undefined;
+    if (options.captureScreenshot) {
+      screenshotPath = await this.captureSessionScreenshot(
+        session,
+        'inspect',
+        options.fullPage ?? false
+      );
+    }
+
+    const interactiveElements: SneakDomElement[] = extracted.interactiveElements.map((el) => ({
+      ...el,
+      text: sanitizeUntrusted(el.text).text,
+      ariaLabel: el.ariaLabel ? sanitizeUntrusted(el.ariaLabel).text : undefined,
+    }));
+
+    return {
+      url: currentUrl,
+      title: sanitizeUntrusted(title).text,
+      viewport: session.viewport,
+      scrollHeight: extracted.scrollHeight,
+      scrollWidth: extracted.scrollWidth,
+      horizontalOverflowPx: extracted.horizontalOverflowPx,
+      landmarks: extracted.landmarks,
+      interactiveElements,
+      textPreview: extracted.rawBodyText.slice(0, 1500),
+      screenshotPath,
+    };
+  }
+
+  async act(sessionId: string, rawAction: SneakAction): Promise<SneakStepFeedback> {
+    const session = this.requireSession(sessionId);
+    const action = SneakActionSchema.parse(rawAction);
+    const { page } = session;
+
+    const consoleStartSeq = session.consoleSeq;
+    const failedReqStartSeq = session.failedRequestSeq;
+    const startedAt = Date.now();
+    session.lastActiveAt = startedAt;
+    session.stepCount++;
+
+    let passed = true;
+    let message = `Executed ${action.type}`;
+    let snapshot: SneakDomSnapshot | undefined;
+    let screenshotPath: string | undefined;
+
+    switch (action.type) {
+      case 'goto': {
+        const targetCheck = validateTargetUrl(action.url, { allowLocal: true });
+        if (!targetCheck.valid || !targetCheck.normalizedUrl) {
+          throw new Error(`Invalid or unsafe sneak goto URL: ${targetCheck.error ?? action.url}`);
+        }
+        await navigateResilient(page, targetCheck.normalizedUrl, {
+          timeout: action.timeoutMs ?? 20_000,
+        });
+        message = `Navigated to ${targetCheck.normalizedUrl}`;
+        break;
+      }
+      case 'click': {
+        await page
+          .locator(action.selector)
+          .first()
+          .click({
+            button: action.button,
+            clickCount: action.clickCount,
+            timeout: action.timeoutMs ?? 10_000,
+          });
+        message = `Clicked ${action.selector}`;
+        break;
+      }
+      case 'fill': {
+        await page
+          .locator(action.selector)
+          .first()
+          .fill(action.value, {
+            timeout: action.timeoutMs ?? 10_000,
+          });
+        message = `Filled ${action.selector}`;
+        break;
+      }
+      case 'type': {
+        const locator = page.locator(action.selector).first();
+        if (typeof locator.pressSequentially === 'function') {
+          await locator.pressSequentially(action.text, {
+            delay: action.delayMs ?? 0,
+            timeout: action.timeoutMs ?? 10_000,
+          });
+        } else {
+          await page.type(action.selector, action.text, { delay: action.delayMs ?? 0 });
+        }
+        message = `Typed into ${action.selector}`;
+        break;
+      }
+      case 'press': {
+        if (action.selector) {
+          await page
+            .locator(action.selector)
+            .first()
+            .press(action.key, {
+              timeout: action.timeoutMs ?? 10_000,
+            });
+          message = `Pressed ${action.key} on ${action.selector}`;
+        } else {
+          await page.keyboard.press(action.key);
+          message = `Pressed ${action.key}`;
+        }
+        break;
+      }
+      case 'select': {
+        await page
+          .locator(action.selector)
+          .first()
+          .selectOption(action.values, {
+            timeout: action.timeoutMs ?? 10_000,
+          });
+        message = `Selected option on ${action.selector}`;
+        break;
+      }
+      case 'hover': {
+        await page
+          .locator(action.selector)
+          .first()
+          .hover({
+            timeout: action.timeoutMs ?? 10_000,
+          });
+        message = `Hovered ${action.selector}`;
+        break;
+      }
+      case 'scroll': {
+        if (action.selector) {
+          await page.locator(action.selector).first().scrollIntoViewIfNeeded();
+          message = `Scrolled ${action.selector} into view`;
+        } else {
+          await page.evaluate(
+            (scrollArgs: {
+              x?: number;
+              y?: number;
+              direction?: 'up' | 'down' | 'top' | 'bottom';
+              amount: number;
+            }) => {
+              if (scrollArgs.x !== undefined || scrollArgs.y !== undefined) {
+                window.scrollTo(scrollArgs.x ?? window.scrollX, scrollArgs.y ?? window.scrollY);
+              } else if (scrollArgs.direction === 'top') {
+                window.scrollTo(0, 0);
+              } else if (scrollArgs.direction === 'bottom') {
+                window.scrollTo(0, document.documentElement.scrollHeight || 0);
+              } else if (scrollArgs.direction === 'up') {
+                window.scrollBy(0, -scrollArgs.amount);
+              } else {
+                window.scrollBy(0, scrollArgs.amount);
+              }
+            },
+            {
+              x: action.x,
+              y: action.y,
+              direction: action.direction,
+              amount: action.amount ?? 500,
+            }
+          );
+          message = `Scrolled ${action.direction ?? 'page'}`;
+        }
+        break;
+      }
+      case 'wait': {
+        if (action.selector) {
+          await page
+            .locator(action.selector)
+            .first()
+            .waitFor({
+              state: action.state ?? 'visible',
+              timeout: action.timeoutMs ?? 10_000,
+            });
+          message = `Waited for ${action.selector} (${action.state ?? 'visible'})`;
+        } else {
+          await page.waitForTimeout(action.ms ?? 250);
+          message = `Waited ${action.ms ?? 250}ms`;
+        }
+        break;
+      }
+      case 'screenshot': {
+        screenshotPath = await this.captureSessionScreenshot(
+          session,
+          action.label ?? `step-${session.stepCount}`,
+          action.fullPage ?? false
+        );
+        passed = Boolean(screenshotPath);
+        message = screenshotPath
+          ? `Captured screenshot ${screenshotPath}`
+          : 'Failed to capture screenshot';
+        break;
+      }
+      case 'snapshot': {
+        snapshot = await this.inspect(sessionId, {
+          includeText: action.includeText ?? true,
+        });
+        message = `Captured DOM snapshot (${snapshot.interactiveElements.length} interactive elements)`;
+        break;
+      }
+      case 'assert': {
+        const assertOutcome = await this.evaluateAssertion(session, action);
+        passed = assertOutcome.passed;
+        message = assertOutcome.message;
+        break;
+      }
+    }
+
+    const consoleAdded = Math.min(
+      session.consoleSeq - consoleStartSeq,
+      session.consoleEntries.length
+    );
+    const reqAdded = Math.min(
+      session.failedRequestSeq - failedReqStartSeq,
+      session.failedRequests.length
+    );
+    const newConsoleErrors =
+      consoleAdded > 0
+        ? session.consoleEntries.slice(session.consoleEntries.length - consoleAdded)
+        : [];
+    const newFailedRequests =
+      reqAdded > 0 ? session.failedRequests.slice(session.failedRequests.length - reqAdded) : [];
+
+    const title = await page.title().catch(() => session.title);
+    const currentUrl = typeof page.url === 'function' ? page.url() : session.currentUrl;
+    session.currentUrl = currentUrl;
+    session.title = title;
+    session.lastActiveAt = Date.now();
+
+    if (!screenshotPath && session.saveScreenshots && action.type !== 'screenshot') {
+      screenshotPath = await this.captureSessionScreenshot(
+        session,
+        `step-${session.stepCount}-${action.type}`,
+        false
+      );
+    }
+
+    return {
+      sessionId,
+      stepIndex: session.stepCount,
+      action,
+      passed,
+      message,
+      url: currentUrl,
+      title: sanitizeUntrusted(title).text,
+      durationMs: Date.now() - startedAt,
+      newConsoleErrors,
+      newFailedRequests,
+      snapshot,
+      screenshotPath,
+    };
+  }
+
+  private async evaluateAssertion(
+    session: ActiveSession,
+    action: Extract<SneakAction, { type: 'assert' }>
+  ): Promise<{ passed: boolean; message: string }> {
+    const { page } = session;
+    switch (action.assertion) {
+      case 'visible': {
+        if (!action.selector) {
+          return { passed: false, message: 'Assertion "visible" requires a selector' };
+        }
+        const isVis = await page
+          .locator(action.selector)
+          .first()
+          .isVisible({ timeout: action.timeoutMs ?? 2000 })
+          .catch(() => false);
+        return isVis
+          ? { passed: true, message: `Element ${action.selector} is visible` }
+          : { passed: false, message: `Expected ${action.selector} to be visible` };
+      }
+      case 'hidden': {
+        if (!action.selector) {
+          return { passed: false, message: 'Assertion "hidden" requires a selector' };
+        }
+        const isHid = await page
+          .locator(action.selector)
+          .first()
+          .isHidden({ timeout: action.timeoutMs ?? 2000 })
+          .catch(() => true);
+        return isHid
+          ? { passed: true, message: `Element ${action.selector} is hidden` }
+          : { passed: false, message: `Expected ${action.selector} to be hidden` };
+      }
+      case 'textContains': {
+        const expected = action.expected ?? '';
+        const actual = action.selector
+          ? await page
+              .locator(action.selector)
+              .first()
+              .innerText({ timeout: action.timeoutMs ?? 2000 })
+              .catch(() => '')
+          : await page.evaluate(() => document.body?.innerText || '');
+        const ok = actual.includes(expected);
+        return ok
+          ? { passed: true, message: `Text matched "${expected}"` }
+          : {
+              passed: false,
+              message: `Expected ${action.selector ?? 'document body'} to contain "${expected}"`,
+            };
+      }
+      case 'urlMatches': {
+        const expected = action.expected ?? '';
+        const currentUrl = typeof page.url === 'function' ? page.url() : session.currentUrl;
+        let ok = false;
+        try {
+          ok = new RegExp(expected).test(currentUrl);
+        } catch {
+          ok = currentUrl.includes(expected);
+        }
+        return ok
+          ? { passed: true, message: `URL ${currentUrl} matches ${expected}` }
+          : { passed: false, message: `Expected URL "${currentUrl}" to match "${expected}"` };
+      }
+      case 'noConsoleErrors': {
+        const errors = session.consoleEntries.filter((e) => e.level !== 'warning');
+        return errors.length === 0
+          ? { passed: true, message: 'No console or page errors recorded' }
+          : {
+              passed: false,
+              message: `Recorded ${errors.length} console/page error(s): ${errors[0].text}`,
+            };
+      }
+      case 'noFailedRequests': {
+        return session.failedRequests.length === 0
+          ? { passed: true, message: 'No failed network requests recorded' }
+          : {
+              passed: false,
+              message: `Recorded ${session.failedRequests.length} failed request(s): ${session.failedRequests[0].url}`,
+            };
+      }
     }
   }
 }
