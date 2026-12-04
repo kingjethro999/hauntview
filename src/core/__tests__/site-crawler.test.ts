@@ -13,11 +13,13 @@ function makeFinding(overrides: Partial<Finding> & { id: string; message: string
     profileId: 'desktop',
     severity: 'warning',
     category: 'resilience',
+    timestamp: Date.now(),
+    isClassified: true,
     evidence: [
       {
-        type: 'dom',
-        capturedAt: new Date().toISOString(),
-        summary: 'Captured DOM evidence',
+        kind: 'dom',
+        selector: 'body',
+        snippet: { untrusted: true, text: 'Captured DOM evidence' },
       },
     ],
     ...overrides,
