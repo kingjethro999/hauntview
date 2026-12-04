@@ -10,6 +10,7 @@ import { HauntViewEngine } from '../engine';
 import { TestReport } from '../types';
 import { ProfileManager } from '../core/profile-manager';
 import { ReportStore } from '../core/report-store';
+import { SiteCrawler } from '../core/site-crawler';
 import { ReportFactory } from '../reports/factory';
 import { validateTargetUrl } from '../lib/server/url-safety';
 import {
@@ -639,6 +640,126 @@ export function registerHauntViewTools(server: McpServer): void {
                   runId: args.runId,
                   total: filtered.length,
                   findings: filtered,
+                },
+              },
+              null,
+              2
+            ),
+          },
+        ],
+      };
+    }
+  );
+
+  // Tool 9: crawl-site ("The Prowl")
+  server.registerTool(
+    'crawl-site',
+    {
+      description:
+        'Multi-page same-origin crawler ("The Prowl") that discovers routes via BFS, runs HauntView profiles per page, deduplicates findings site-wide, and ranks worst pages.',
+      inputSchema: {
+        url: z.string().describe('Seed http:// or https:// URL to crawl'),
+        maxPages: z
+          .number()
+          .int()
+          .min(1)
+          .max(50)
+          .optional()
+          .describe('Maximum number of pages to audit (1-50, default: 10)'),
+        maxDepth: z
+          .number()
+          .int()
+          .min(0)
+          .max(5)
+          .optional()
+          .describe('Maximum link depth from seed URL (0-5, default: 2)'),
+        profiles: z
+          .array(z.string())
+          .optional()
+          .describe(
+            'Profiles to run on each discovered page (defaults to core desktop/mobile/a11y/console checks)'
+          ),
+        includePatterns: z
+          .array(z.string())
+          .optional()
+          .describe('Optional regex or substring URL filters to include'),
+        excludePatterns: z
+          .array(z.string())
+          .optional()
+          .describe('Optional regex or substring URL filters to exclude'),
+        concurrency: z
+          .number()
+          .int()
+          .min(1)
+          .max(8)
+          .optional()
+          .describe('Profiles executed concurrently per page (default: 1)'),
+      },
+    },
+    async (args) => {
+      const urlValidation = validateTargetUrl(args.url, { allowLocal: true });
+      if (!urlValidation.valid || !urlValidation.normalizedUrl) {
+        return {
+          isError: true,
+          content: [
+            {
+              type: 'text' as const,
+              text: JSON.stringify(
+                {
+                  ok: false,
+                  error: {
+                    code: 'INVALID_URL',
+                    message: urlValidation.error ?? 'Target URL failed validation.',
+                    hint: 'Provide a valid public or local http:// or https:// URL.',
+                  },
+                },
+                null,
+                2
+              ),
+            },
+          ],
+        };
+      }
+
+      const crawlReport = await limit(async () => {
+        const engine = await getEngine();
+        const crawler = new SiteCrawler({
+          engine,
+          saveReport: async (pageReport) => {
+            saveTestReportToDb(pageReport);
+            await ReportStore.saveReport(pageReport);
+          },
+        });
+        return crawler.crawl({
+          seedUrl: urlValidation.normalizedUrl!,
+          maxPages: args.maxPages,
+          maxDepth: args.maxDepth,
+          profiles: args.profiles,
+          includePatterns: args.includePatterns,
+          excludePatterns: args.excludePatterns,
+          concurrency: args.concurrency,
+          saveToStore: true,
+        });
+      });
+
+      return {
+        content: [
+          {
+            type: 'text' as const,
+            text: JSON.stringify(
+              {
+                ok: true,
+                data: {
+                  id: crawlReport.id,
+                  seedUrl: crawlReport.seedUrl,
+                  pagesAudited: crawlReport.pagesAudited,
+                  pagesFailed: crawlReport.pagesFailed,
+                  discoveredUrls: crawlReport.discoveredUrls,
+                  resilienceScore: crawlReport.summary.resilienceScore,
+                  grade: crawlReport.summary.grade,
+                  summary: crawlReport.summary,
+                  worstPages: crawlReport.worstPages,
+                  deduplicatedFindings: crawlReport.deduplicatedFindings,
                 },
               },
               null,
