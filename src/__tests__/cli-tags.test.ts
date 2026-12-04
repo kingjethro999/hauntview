@@ -86,5 +86,36 @@ describe('CLI Profile Flags & Tags', () => {
     expect(registered.some((f) => f.includes('--mobile'))).toBe(true);
     expect(registered.some((f) => f.includes('--desktop'))).toBe(true);
     expect(registered.some((f) => f.includes('--a11y'))).toBe(true);
+    expect(registered.some((f) => f.includes('--dark-mode'))).toBe(true);
+    expect(registered.some((f) => f.includes('--mobile-safari'))).toBe(true);
+  });
+
+  it('expands --browsers to all 10 browser profiles and resolves new browser flags', () => {
+    const browsers = resolveProfilesFromCliOptions({ browsers: true });
+    expect(browsers).toHaveLength(10);
+    expect(browsers).toEqual(
+      expect.arrayContaining([
+        'browser-webkit',
+        'browser-firefox',
+        'browser-edge',
+        'browser-legacy',
+        'browser-mobile-safari',
+        'browser-dark-mode',
+        'browser-forced-colors',
+        'browser-zoom-reflow',
+        'browser-privacy-strict',
+        'browser-print',
+      ])
+    );
+
+    const direct = resolveProfilesFromCliOptions({
+      mobileSafari: true,
+      darkMode: true,
+      forcedColors: true,
+      zoomReflow: true,
+      privacyStrict: true,
+      print: true,
+    });
+    expect(direct).toHaveLength(6);
   });
 });

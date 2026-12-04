@@ -26,7 +26,18 @@ export const TAG_GROUPS: Record<string, string[]> = {
     'desktop-1080p',
     'desktop-4k',
   ],
-  browsers: ['browser-webkit', 'browser-firefox', 'browser-edge', 'browser-legacy'],
+  browsers: [
+    'browser-webkit',
+    'browser-firefox',
+    'browser-edge',
+    'browser-legacy',
+    'browser-mobile-safari',
+    'browser-dark-mode',
+    'browser-forced-colors',
+    'browser-zoom-reflow',
+    'browser-privacy-strict',
+    'browser-print',
+  ],
   faults: ['image-failure', 'font-failure', 'js-disabled', 'reduced-motion'],
   security: ['security-hygiene'],
 };
@@ -64,6 +75,18 @@ export const PROFILE_FLAGS: Record<string, string> = {
   browserEdge: 'browser-edge',
   edge: 'browser-edge',
   browserLegacy: 'browser-legacy',
+  browserMobileSafari: 'browser-mobile-safari',
+  mobileSafari: 'browser-mobile-safari',
+  browserDarkMode: 'browser-dark-mode',
+  darkMode: 'browser-dark-mode',
+  browserForcedColors: 'browser-forced-colors',
+  forcedColors: 'browser-forced-colors',
+  browserZoomReflow: 'browser-zoom-reflow',
+  zoomReflow: 'browser-zoom-reflow',
+  browserPrivacyStrict: 'browser-privacy-strict',
+  privacyStrict: 'browser-privacy-strict',
+  browserPrint: 'browser-print',
+  print: 'browser-print',
   mobileIphone15: 'mobile-iphone15',
   mobileAndroid: 'mobile-android',
   tabletIpad: 'tablet-ipad',
@@ -95,7 +118,7 @@ export function registerProfileOptions<T extends OptionRegistrar>(command: T): T
       .option('--devices', 'Run all responsive device viewport profiles (mobile, tablet, desktop)')
       .option(
         '--browsers',
-        'Run all browser engine compatibility profiles (WebKit, Firefox, Edge, Legacy)'
+        'Run all browser compatibility & emulation profiles (WebKit, Firefox, Edge, Legacy, Mobile Safari, Dark Mode, Forced Colors, Zoom Reflow, Privacy Strict, Print)'
       )
       .option(
         '--resilience',
@@ -135,6 +158,21 @@ export function registerProfileOptions<T extends OptionRegistrar>(command: T): T
       .option('--browser-edge', 'Run Microsoft Edge rendering engine profile')
       .option('--edge', 'Alias for --browser-edge')
       .option('--browser-legacy', 'Run legacy browser support profile')
+      .option(
+        '--browser-mobile-safari, --mobile-safari',
+        'Run iOS Mobile Safari compatibility profile'
+      )
+      .option('--browser-dark-mode, --dark-mode', 'Run prefers-color-scheme: dark audit profile')
+      .option(
+        '--browser-forced-colors, --forced-colors',
+        'Run Windows High Contrast (forced-colors) audit profile'
+      )
+      .option('--browser-zoom-reflow, --zoom-reflow', 'Run WCAG 320px reflow & 200% zoom profile')
+      .option(
+        '--browser-privacy-strict, --privacy-strict',
+        'Run strict Web Storage / ITP resilience profile'
+      )
+      .option('--browser-print, --print', 'Run @media print stylesheet layout profile')
       .option('--mobile-iphone15', 'Run iPhone 15 Pro viewport profile (390x844)')
       .option('--mobile-android', 'Run Galaxy S23 viewport profile (360x800)')
       .option('--tablet-ipad', 'Run iPad Pro viewport profile (1024x1366)')

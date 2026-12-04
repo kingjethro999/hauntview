@@ -4,7 +4,7 @@
 import { Command } from "commander";
 
 // src/version.ts
-var VERSION = "0.9.5";
+var VERSION = "0.9.6";
 
 // src/cli/runner.ts
 import * as fs11 from "fs";
@@ -13319,7 +13319,18 @@ var TAG_GROUPS = {
     "desktop-1080p",
     "desktop-4k"
   ],
-  browsers: ["browser-webkit", "browser-firefox", "browser-edge", "browser-legacy"],
+  browsers: [
+    "browser-webkit",
+    "browser-firefox",
+    "browser-edge",
+    "browser-legacy",
+    "browser-mobile-safari",
+    "browser-dark-mode",
+    "browser-forced-colors",
+    "browser-zoom-reflow",
+    "browser-privacy-strict",
+    "browser-print"
+  ],
   faults: ["image-failure", "font-failure", "js-disabled", "reduced-motion"],
   security: ["security-hygiene"]
 };
@@ -13353,6 +13364,18 @@ var PROFILE_FLAGS = {
   browserEdge: "browser-edge",
   edge: "browser-edge",
   browserLegacy: "browser-legacy",
+  browserMobileSafari: "browser-mobile-safari",
+  mobileSafari: "browser-mobile-safari",
+  browserDarkMode: "browser-dark-mode",
+  darkMode: "browser-dark-mode",
+  browserForcedColors: "browser-forced-colors",
+  forcedColors: "browser-forced-colors",
+  browserZoomReflow: "browser-zoom-reflow",
+  zoomReflow: "browser-zoom-reflow",
+  browserPrivacyStrict: "browser-privacy-strict",
+  privacyStrict: "browser-privacy-strict",
+  browserPrint: "browser-print",
+  print: "browser-print",
   mobileIphone15: "mobile-iphone15",
   mobileAndroid: "mobile-android",
   tabletIpad: "tablet-ipad",
@@ -13368,14 +13391,23 @@ function registerProfileOptions(command) {
     "Run all accessibility profiles (screenreader, keyboard, visual, cognitive)"
   ).option("--i18n", "Run all internationalization profiles (RTL, CJK, Mixed)").option("--devices", "Run all responsive device viewport profiles (mobile, tablet, desktop)").option(
     "--browsers",
-    "Run all browser engine compatibility profiles (WebKit, Firefox, Edge, Legacy)"
+    "Run all browser compatibility & emulation profiles (WebKit, Firefox, Edge, Legacy, Mobile Safari, Dark Mode, Forced Colors, Zoom Reflow, Privacy Strict, Print)"
   ).option(
     "--resilience",
     "Run all resilience profiles (offline, broken-links, network-resilience, form-resilience)"
   ).option(
     "--faults",
     "Run all environmental fault injection profiles (images, fonts, JS disabled, reduced motion)"
-  ).option("--mobile", "Run canonical mobile viewport profile (390x844)").option("--desktop", "Run canonical desktop viewport profile (1280x800)").option("--tablet", "Run canonical tablet viewport profile (820x1180)").option("--offline", "Run offline service worker and cache resilience profile").option("--broken-links", "Run broken same-origin link crawl profile").option("--network-resilience", "Run network failure / fetch drop resilience profile").option("--form-resilience", "Run empty & invalid form submission resilience profile").option("--performance", "Run Core Web Vitals and performance budget profile").option("--security-hygiene", "Run HTTP security hygiene headers profile").option("--security", "Alias for --security-hygiene").option("--image-failure", "Run image blocking and missing alt/dimensions profile").option("--font-failure", "Run font blocking and layout shift profile").option("--js-disabled", "Run JavaScript disabled noscript profile").option("--reduced-motion", "Run prefers-reduced-motion animation compliance profile").option("--console-errors", "Run console error and uncaught exception capture profile").option("--a11y-visual", "Run visual contrast and color accessibility profile").option("--a11y-keyboard", "Run keyboard navigation and focus trapping profile").option("--a11y-screenreader", "Run screenreader and ARIA accessibility profile").option("--a11y-cognitive", "Run cognitive readability and motion profile").option("--i18n-rtl", "Run RTL language layout profile").option("--i18n-cjk", "Run CJK font and word-break profile").option("--i18n-mixed", "Run mixed script rendering profile").option("--browser-webkit", "Run WebKit rendering engine profile").option("--webkit", "Alias for --browser-webkit").option("--browser-firefox", "Run Firefox rendering engine profile").option("--firefox", "Alias for --browser-firefox").option("--browser-edge", "Run Microsoft Edge rendering engine profile").option("--edge", "Alias for --browser-edge").option("--browser-legacy", "Run legacy browser support profile").option("--mobile-iphone15", "Run iPhone 15 Pro viewport profile (390x844)").option("--mobile-android", "Run Galaxy S23 viewport profile (360x800)").option("--tablet-ipad", "Run iPad Pro viewport profile (1024x1366)").option("--desktop-1080p", "Run standard 1080p viewport profile (1920x1080)").option("--desktop-4k", "Run 4K UHD viewport profile (3840x2160)");
+  ).option("--mobile", "Run canonical mobile viewport profile (390x844)").option("--desktop", "Run canonical desktop viewport profile (1280x800)").option("--tablet", "Run canonical tablet viewport profile (820x1180)").option("--offline", "Run offline service worker and cache resilience profile").option("--broken-links", "Run broken same-origin link crawl profile").option("--network-resilience", "Run network failure / fetch drop resilience profile").option("--form-resilience", "Run empty & invalid form submission resilience profile").option("--performance", "Run Core Web Vitals and performance budget profile").option("--security-hygiene", "Run HTTP security hygiene headers profile").option("--security", "Alias for --security-hygiene").option("--image-failure", "Run image blocking and missing alt/dimensions profile").option("--font-failure", "Run font blocking and layout shift profile").option("--js-disabled", "Run JavaScript disabled noscript profile").option("--reduced-motion", "Run prefers-reduced-motion animation compliance profile").option("--console-errors", "Run console error and uncaught exception capture profile").option("--a11y-visual", "Run visual contrast and color accessibility profile").option("--a11y-keyboard", "Run keyboard navigation and focus trapping profile").option("--a11y-screenreader", "Run screenreader and ARIA accessibility profile").option("--a11y-cognitive", "Run cognitive readability and motion profile").option("--i18n-rtl", "Run RTL language layout profile").option("--i18n-cjk", "Run CJK font and word-break profile").option("--i18n-mixed", "Run mixed script rendering profile").option("--browser-webkit", "Run WebKit rendering engine profile").option("--webkit", "Alias for --browser-webkit").option("--browser-firefox", "Run Firefox rendering engine profile").option("--firefox", "Alias for --browser-firefox").option("--browser-edge", "Run Microsoft Edge rendering engine profile").option("--edge", "Alias for --browser-edge").option("--browser-legacy", "Run legacy browser support profile").option(
+    "--browser-mobile-safari, --mobile-safari",
+    "Run iOS Mobile Safari compatibility profile"
+  ).option("--browser-dark-mode, --dark-mode", "Run prefers-color-scheme: dark audit profile").option(
+    "--browser-forced-colors, --forced-colors",
+    "Run Windows High Contrast (forced-colors) audit profile"
+  ).option("--browser-zoom-reflow, --zoom-reflow", "Run WCAG 320px reflow & 200% zoom profile").option(
+    "--browser-privacy-strict, --privacy-strict",
+    "Run strict Web Storage / ITP resilience profile"
+  ).option("--browser-print, --print", "Run @media print stylesheet layout profile").option("--mobile-iphone15", "Run iPhone 15 Pro viewport profile (390x844)").option("--mobile-android", "Run Galaxy S23 viewport profile (360x800)").option("--tablet-ipad", "Run iPad Pro viewport profile (1024x1366)").option("--desktop-1080p", "Run standard 1080p viewport profile (1920x1080)").option("--desktop-4k", "Run 4K UHD viewport profile (3840x2160)");
 }
 function resolveProfilesFromCliOptions(options) {
   const selected = /* @__PURE__ */ new Set();
