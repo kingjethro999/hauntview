@@ -8,7 +8,7 @@ import { test, expect, type Page } from '@playwright/test';
  * mocked, so the suite is deterministic and fast.
  */
 
-const TOTAL_RITES = 26;
+const TOTAL_RITES = 32;
 
 // Functional tests run with reduced motion: it switches off the full-screen
 // grain/fog/particle layers (heavy under software rendering in CI) and keeps
