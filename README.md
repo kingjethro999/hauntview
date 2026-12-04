@@ -2,7 +2,7 @@
 
 **See what breaks before your users do.**
 
-HauntView photographs your website under 29 different conditions — mobile layout, JavaScript disabled, images blocked, fonts failing, offline, broken links, missing security headers, and more. Every finding carries proof. The tool refuses to flag a defect it cannot prove.
+HauntView photographs and interactively audits your website under 36 different conditions — mobile layout, JavaScript disabled, images blocked, fonts failing, offline, broken links, dark mode contrast, strict privacy storage blocks, forced colors, zoom reflow, print styles, and more. Every finding carries proof. The tool refuses to flag a defect it cannot prove.
 
 ---
 
@@ -37,9 +37,19 @@ haunt https://example.com --mobile --desktop --offline --broken-links
 # Run an entire category of tests via shortcuts
 haunt https://example.com --a11y
 haunt https://example.com --resilience
+haunt https://example.com --browsers
+
+# Enforce CI/CD quality gates and export SARIF
+haunt https://example.com --fail-on error --min-score 80 --sarif
+
+# Multi-page same-origin crawl ("The Prowl")
+haunt crawl https://example.com --max-pages 15 --max-depth 2
+
+# Stateful interactive agent session ("The Sneak") with live telemetry & audit
+haunt sneak https://example.com --step "fill:#email=user@test.dev" --step "click:#submit" --step "assert:no-console-errors" --audit
 
 # Run profiles by comma-separated tags
-haunt https://example.com --tag mobile,resilience
+haunt https://example.com --tag mobile,resilience,browsers
 
 # Configure default export format, destination, and concurrency
 haunt setup
@@ -53,13 +63,13 @@ haunt self-update
 
 ### Option 2: AI Agent Skill (`npx skills`)
 
-Give any AI coding agent (Kiro, Claude Code, Cursor, Codex, Antigravity, Windsurf, Copilot, etc.) full mastery of HauntView's 29 testing rites, CLI flags, MCP tools, and evidence-first fix workflow:
+Give any AI coding agent (Kiro, Claude Code, Cursor, Codex, Antigravity, Windsurf, Copilot, etc.) full mastery of HauntView's 36 testing rites, multi-page `crawl-site` ("The Prowl"), stateful `sneak-*` interactive browser controls ("The Sneak"), CLI flags, 14 MCP tools, and evidence-first fix workflow:
 
 ```bash
 npx skills add kingjethro999/hauntview
 ```
 
-The skill lives under [`skills/hauntview/`](skills/hauntview/SKILL.md) with progressive-disclosure references for all 29 profiles and CLI/MCP contracts.
+The skill lives under [`skills/hauntview/`](skills/hauntview/SKILL.md) with progressive-disclosure references for all 36 profiles and CLI/MCP contracts.
 
 ### Option 3: Local Web Dashboard
 
@@ -77,7 +87,7 @@ pnpm mcp       # MCP server (stdio) for Kiro integration
 
 ## Kiro Power Installation
 
-HauntView is packaged as an installable **Kiro Power** following the Agent Plugins 1.0.0 specification (`plugin.json`, `mcp.json`, and `skills/` at the repository root, mirrored under [`power/`](power/)). It connects automatically to the hosted Streamable HTTP MCP server (`https://hauntview.onrender.com/api/mcp`) and bundles all 29 testing profile tools, agent skills, and automatic conversational activation keywords.
+HauntView is packaged as an installable **Kiro Power** following the Agent Plugins 1.0.0 specification (`plugin.json`, `mcp.json`, and `skills/` at the repository root, mirrored under [`power/`](power/)). It connects automatically to the hosted Streamable HTTP MCP server (`https://hauntview.onrender.com/api/mcp`) and bundles all 36 testing profiles, 14 MCP tools (including `crawl-site` and `sneak-start`/`sneak-act`/`sneak-inspect`/`sneak-audit`/`sneak-close`), agent skills, and automatic conversational activation keywords.
 
 ### Option A: Install as a Custom Power (Recommended)
 
@@ -122,10 +132,9 @@ Then ask Kiro in chat:
 ## Project Status
 
 - **Phase 1** ✅ Core infrastructure: contracts, BrowserPool, ScreenshotManager, FindingClassifier, ProfileManager, VisualDiff, SQLite storage, safety validation.
-- **Phase 2** ✅ All 29 testing profiles implemented and verified with Jest unit tests.
-- **Phase 3** ✅ Official CLI (`haunt` / `hauntview`), interactive setup wizard, doctor diagnostic, and opt-in profile concurrency.
-- **Phase 4** ✅ Comprehensive documentation, auto-versioning pre-commit hook, and architecture references.
-- **Current Test Suite:** **40 Jest test suites, 218 tests — 100% passing.**
+- **Phase 2** ✅ All 36 testing profiles implemented and verified with unit and live browser tests.
+- **Phase 3** ✅ Official CLI (`haunt` / `hauntview`), interactive setup wizard, doctor diagnostic, opt-in profile concurrency, `haunt crawl`, `haunt sneak`, quality gates, suppressions, and SARIF 2.1.0 export.
+- **Phase 4** ✅ 14-tool MCP server (`crawl-site`, `sneak-*`, reporting, comparison), auto-versioning pre-commit hook, and multi-browser E2E/live Chromium & WebKit test coverage.
 
 ---
 
@@ -142,10 +151,11 @@ Then ask Kiro in chat:
 ┌────────────────────────────────────▼───────────────────────────────────┐
 │                                 CORE                                   │
 │   Orchestrator (`HauntViewEngine`)      Concurrency Resolver          │
-│   System Capability Evaluator           29 Resilience Profiles         │
+│   System Capability Evaluator           36 Resilience Profiles         │
 │   BrowserPool (Playwright)              FindingClassifier             │
-│   ScreenshotManager                     VisualDiff (pixelmatch)       │
-│   ReportFactory (HTML/MD/Zip)           Safety & SSRF Validator      │
+│   SiteCrawler ("The Prowl")             SneakSessionManager ("Sneak") │
+│   ResilienceScorer & QualityGate        VisualDiff (pixelmatch)       │
+│   ReportFactory (HTML/MD/JSON/SARIF/Zip) Safety & SSRF Validator      │
 └────────────────────────────────────┬───────────────────────────────────┘
                                      │
 ┌────────────────────────────────────▼───────────────────────────────────┐
@@ -247,7 +257,7 @@ HauntView provides full, first-class support for both Windows and Unix operating
 
 ---
 
-## 29 Testing Profiles
+## 36 Testing Profiles
 
 ### Device Testing (5 legacy + 3 canonical)
 
@@ -285,14 +295,20 @@ HauntView provides full, first-class support for both Windows and Unix operating
 | `i18n-cjk`   | `ja-JP` | CJK font stack, line-breaking, ruby annotations   |
 | `i18n-mixed` | `hi-IN` | Devanagari fonts, ligatures, diacritics           |
 
-### Browser Compatibility (4)
+### Browser Compatibility (10)
 
-| ID                | Engine      | What it checks                                               |
-| :---------------- | :---------- | :----------------------------------------------------------- |
-| `browser-webkit`  | WebKit      | WebKit engine baseline                                       |
-| `browser-firefox` | Gecko       | `-webkit-*` without standard fallbacks, Gecko console errors |
-| `browser-edge`    | Blink/Edge  | Windows High Contrast, forced-colors, PWA manifest           |
-| `browser-legacy`  | IE11 compat | CSS custom properties, Grid, ES6+ in inline scripts          |
+| ID                       | Engine / Mode  | What it checks                                                          |
+| :----------------------- | :------------- | :---------------------------------------------------------------------- |
+| `browser-webkit`         | WebKit         | WebKit engine baseline                                                  |
+| `browser-firefox`        | Gecko          | `-webkit-*` without standard fallbacks, Gecko console errors            |
+| `browser-edge`           | Blink/Edge     | Windows High Contrast, forced-colors, PWA manifest                      |
+| `browser-legacy`         | IE11 compat    | CSS custom properties, Grid, ES6+ in inline scripts                     |
+| `browser-mobile-safari`  | iOS WebKit     | Inputs `<16px` zoom triggers, `100vh` bugs, safe-area padding           |
+| `browser-dark-mode`      | Color scheme   | `prefers-color-scheme: dark` contrast & light flash leaks               |
+| `browser-forced-colors`  | Forced Colors  | Windows High Contrast borders, SVG `currentColor`, focus outlines       |
+| `browser-zoom-reflow`    | 320px / 200%   | WCAG 1.4.10 320px reflow overflow & text clipping at 200% font scale    |
+| `browser-privacy-strict` | Hardened       | `localStorage`/`sessionStorage`/`cookie` throws & uncaught crash checks |
+| `browser-print`          | `@media print` | Hidden print content, forced white-on-white, missing URL print cues     |
 
 ### Canonical Resilience Rites (9)
 
@@ -362,7 +378,7 @@ hauntview/
 ├── skills/
 │   └── hauntview/              # Installable AI Agent Skill (`npx skills add`)
 │       ├── SKILL.md
-│       └── references/         # 29-profile catalog & CLI/MCP reference
+│       └── references/         # 36-profile catalog & CLI/MCP reference
 ├── scripts/
 │   ├── bump-version.mjs        # Version rollover bump engine
 │   ├── check-version.mjs       # Carrier sync validation
@@ -380,7 +396,13 @@ hauntview/
 │   │   ├── browser-pool.ts     # Playwright pool
 │   │   ├── screenshot-manager.ts
 │   │   ├── finding-classifier.ts
-│   │   ├── profile-manager.ts  # 29 profiles configured
+│   │   ├── profile-manager.ts  # 36 profiles configured
+│   │   ├── site-crawler.ts     # Multi-page BFS crawler ("The Prowl")
+│   │   ├── sneak-session.ts    # Interactive browser sessions ("The Sneak")
+│   │   ├── resilience-scorer.ts # Deterministic 0-100 score & A+-F grades
+│   │   ├── quality-gate.ts     # CI/CD pass/fail gate evaluator
+│   │   ├── suppression-engine.ts # Glob/regex finding suppressions
+│   │   ├── project-config.ts   # hauntrc config loader
 │   │   ├── visual-diff.ts      # pixelmatch ectoplasm diff
 │   │   ├── report-store.ts     # SQLite persistence
 │   │   ├── system-capability.ts # Hardware assessment & heuristic
@@ -389,13 +411,15 @@ hauntview/
 │   ├── cli/                    # HauntView CLI
 │   │   ├── index.ts            # Entrypoint & command routing
 │   │   ├── runner.ts           # haunt <url> runner & reporters
+│   │   ├── crawl-runner.ts     # haunt crawl / prowl multi-page runner
+│   │   ├── sneak-runner.ts     # haunt sneak interactive step runner
 │   │   ├── setup.ts            # haunt setup interactive wizard
 │   │   ├── doctor.ts           # haunt doctor diagnostic
 │   │   ├── browsers.ts         # Playwright browser verification
 │   │   └── config.ts           # Persistent config store
-│   ├── profiles/               # 29 profile implementations
-│   ├── reports/                # HTML, Markdown, and Zip export pipeline
-│   ├── mcp/                    # MCP server (stdio / SSE)
+│   ├── profiles/               # 36 profile implementations
+│   ├── reports/                # HTML, Markdown, JSON, SARIF, and Zip exports
+│   ├── mcp/                    # 14-tool MCP server (stdio / Streamable HTTP)
 │   └── engine.ts               # Master orchestrator with settled pool
 ├── app/                        # Next.js Victorian Parlour Web UI
 │   ├── api/test/route.ts       # REST API with hosted concurrency guard
@@ -414,6 +438,10 @@ hauntview/
 ```
 
 ---
+
+## Sponsor & Support
+
+HauntView is open-source under the MIT license. If HauntView helps your team catch regressions or power AI browser testing, you can support ongoing development via [GitHub Sponsors](https://github.com/sponsors/kingjethro999) or [thanks.dev](https://thanks.dev/u/gh/kingjethro999) (see [`.github/FUNDING.yml`](.github/FUNDING.yml)).
 
 ## License
 
