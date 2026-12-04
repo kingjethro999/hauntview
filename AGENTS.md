@@ -21,7 +21,7 @@ pnpm typecheck      # tsc --noEmit
 pnpm lint           # eslint
 pnpm format:check   # prettier
 pnpm check          # typecheck + lint + format:check
-pnpm test           # Jest unit tests (40 suites / 218 tests)
+pnpm test           # Jest unit & live integration tests
 pnpm test:e2e       # Playwright e2e
 pnpm presubmit      # full pre-submit gate
 pnpm version:check  # verify VERSION file matches all carriers
@@ -32,11 +32,11 @@ pnpm browsers:install  # install Chromium/Firefox/WebKit
 ## Project layout
 
 - `src/engine.ts` — `HauntViewEngine` orchestrator
-- `src/core/` — BrowserPool, ScreenshotManager, FindingClassifier, ProfileManager, VisualDiff, report-store (SQLite), system-capability, concurrency-resolver, platform abstractions
-- `src/profiles/` — 29 test profiles (device viewports, a11y, i18n, browser engines, resilience rites)
-- `src/cli/` — `haunt` CLI: runner, setup wizard, doctor, config, self-update
-- `src/mcp/` — MCP server (stdio/SSE)
-- `src/reports/` — HTML / Markdown / Zip export pipeline
+- `src/core/` — BrowserPool, ScreenshotManager, FindingClassifier, ProfileManager, SiteCrawler ("The Prowl"), SneakSessionManager ("The Sneak"), ResilienceScorer, QualityGate, SuppressionEngine, ProjectConfig, VisualDiff, report-store (SQLite), system-capability, concurrency-resolver, platform abstractions
+- `src/profiles/` — 36 test profiles (device viewports, a11y, i18n, browser compatibility & engines, resilience rites)
+- `src/cli/` — `haunt` CLI: runner, crawl-runner (`crawl`/`prowl`), sneak-runner (`sneak`), setup wizard, doctor, config, self-update
+- `src/mcp/` — 14-tool MCP server (stdio / Streamable HTTP, including `crawl-site` and `sneak-*` interactive tools)
+- `src/reports/` — HTML / Markdown / JSON / SARIF 2.1.0 / Zip export pipeline
 - `src/types/` — Zod contracts, `CanonicalFinding`, finding-utils
 - `app/` — Next.js "Victorian Parlour" web UI + `/api/test`, `/install`, `/install.sh`, `/install.ps1` routes
 - `install.sh` / `install.ps1` — Official cross-platform CLI installers (pull from GitHub Releases)
