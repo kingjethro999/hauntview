@@ -29,6 +29,7 @@ export { I18nMixedProfile } from './i18n-mixed';
 export { BrowserWebKitProfile } from './browser-webkit';
 export { BrowserMobileSafariProfile } from './browser-mobile-safari';
 export { BrowserDarkModeProfile } from './browser-dark-mode';
+export { BrowserForcedColorsProfile } from './browser-forced-colors';
 export { BrowserFirefoxProfile } from './browser-firefox';
 export { BrowserEdgeProfile } from './browser-edge';
 export { BrowserLegacyProfile } from './browser-legacy';
