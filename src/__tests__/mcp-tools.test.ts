@@ -2,7 +2,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import type { McpServer } from '@modelcontextprotocol/server';
-import { registerHauntViewTools } from '../mcp/register-tools';
+import { closeAllMcpSneakSessions, registerHauntViewTools } from '../mcp/register-tools';
 import { closeDatabase, saveTestReportToDb } from '../lib/server/database';
 import { ReportStore } from '../core/report-store';
 import type { TestReport } from '../types';
@@ -32,6 +32,7 @@ describe('MCP tool registrations', () => {
   });
 
   afterAll(async () => {
+    await closeAllMcpSneakSessions();
     closeDatabase();
     await ReportStore.deleteReport('mcp-run-1');
     if (prevDbPath === undefined) {
@@ -42,7 +43,7 @@ describe('MCP tool registrations', () => {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
-  it('registers all 8 HauntView MCP tools', () => {
+  it('registers all 14 HauntView MCP tools', () => {
     expect(Array.from(tools.keys())).toEqual([
       'list-test-profiles',
       'run-test-profile',
@@ -52,24 +53,53 @@ describe('MCP tool registrations', () => {
       'export-report',
       'list-runs',
       'get-run-findings',
+      'crawl-site',
+      'sneak-start',
+      'sneak-act',
+      'sneak-inspect',
+      'sneak-audit',
+      'sneak-close',
     ]);
   });
 
-  it('lists profiles including console-errors and browser-webkit', async () => {
+  it('lists all 36 profiles including console-errors, browser-webkit, and new browser compatibility checks', async () => {
     const res = await tools.get('list-test-profiles')!({});
     const payload = JSON.parse(res.content[0].text);
     const ids = payload.data.profiles.map((p: { id: string }) => p.id);
+    expect(ids.length).toBeGreaterThanOrEqual(36);
     expect(ids).toContain('console-errors');
     expect(ids).toContain('browser-webkit');
+    expect(ids).toContain('browser-mobile-safari');
+    expect(ids).toContain('browser-dark-mode');
+    expect(ids).toContain('browser-forced-colors');
+    expect(ids).toContain('browser-zoom-reflow');
+    expect(ids).toContain('browser-privacy-strict');
+    expect(ids).toContain('browser-print');
   });
 
-  it('rejects private/SSRF URLs in run-test-profile', async () => {
-    const res = await tools.get('run-test-profile')!({
-      url: 'http://169.254.169.254/latest/meta-data',
-    });
-    expect(res.isError).toBe(true);
-    const payload = JSON.parse(res.content[0].text);
-    expect(payload.error.code).toBe('INVALID_URL');
+  it('rejects private/SSRF URLs in run-test-profile, crawl-site, and sneak-start', async () => {
+    for (const toolName of ['run-test-profile', 'crawl-site', 'sneak-start']) {
+      const res = await tools.get(toolName)!({
+        url: 'http://169.254.169.254/latest/meta-data',
+      });
+      expect(res.isError).toBe(true);
+      const payload = JSON.parse(res.content[0].text);
+      expect(payload.error.code).toBe('INVALID_URL');
+    }
+  });
+
+  it('returns SESSION_NOT_FOUND for unknown sessions across sneak-* tools', async () => {
+    for (const [toolName, args] of [
+      ['sneak-act', { sessionId: 'missing-1', action: { type: 'snapshot' } }],
+      ['sneak-inspect', { sessionId: 'missing-1' }],
+      ['sneak-audit', { sessionId: 'missing-1' }],
+      ['sneak-close', { sessionId: 'missing-1' }],
+    ] as const) {
+      const res = await tools.get(toolName)!(args as Record<string, unknown>);
+      expect(res.isError).toBe(true);
+      const payload = JSON.parse(res.content[0].text);
+      expect(payload.error.code).toBe('SESSION_NOT_FOUND');
+    }
   });
 
   it('lists persisted runs, filters get-run-findings with evidence, and exports SARIF', async () => {
