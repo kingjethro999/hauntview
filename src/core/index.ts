@@ -47,3 +47,5 @@ export type {
   SneakStartOptions,
   SneakStepFeedback,
 } from './sneak-types';
+export { SneakSessionManager } from './sneak-session';
+export type { SneakBrowserName, SneakSessionManagerOptions } from './sneak-session';
