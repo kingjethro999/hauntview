@@ -35,3 +35,15 @@ export type {
   CrawlWorstPage,
   SiteCrawlerDeps,
 } from './site-crawler';
+export { SneakActionSchema, SneakStartOptionsSchema } from './sneak-types';
+export type {
+  SneakAction,
+  SneakAuditResult,
+  SneakConsoleEntry,
+  SneakDomElement,
+  SneakDomSnapshot,
+  SneakFailedRequest,
+  SneakSessionSummary,
+  SneakStartOptions,
+  SneakStepFeedback,
+} from './sneak-types';
