@@ -11,7 +11,7 @@ metadata:
 
 # HauntView — Website Resilience, Accessibility & Failure-Mode Testing
 
-Use HauntView to stress-test websites across **29 real-browser Playwright testing profiles ("rites")** and fix defects backed by verified evidence. HauntView enforces **"evidence or silence"** — every finding carries captured proof (`screenshot`, `dom`, `request`, `header`, `metric`, `axe`, or `console`).
+Use HauntView to stress-test websites across **36 real-browser Playwright testing profiles ("rites")**, crawl multi-page sites (`crawl-site` / `haunt crawl`), run stateful interactive browser flows (`sneak-*` / `haunt sneak`), and fix defects backed by verified evidence. HauntView enforces **"evidence or silence"** — every finding carries captured proof (`screenshot`, `dom`, `request`, `header`, `metric`, `axe`, or `console`).
 
 Install this skill into any compatible AI coding agent via:
 
@@ -61,20 +61,22 @@ If Playwright browsers are missing, install Chromium (or all engines): `npx play
 
 ### Step 1 — Pick the Right Scope
 
-Avoid running all 29 profiles blindly on the first pass when the user asked about a specific concern. Match profiles to the question:
+Avoid running all 36 profiles blindly on the first pass when the user asked about a specific concern. Match profiles (or `crawl` / `sneak`) to the question:
 
-| User goal                  | CLI command                                                            | MCP `profileId`                                                                                                                      |
-| :------------------------- | :--------------------------------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------- |
-| Quick smoke check          | `haunt <url> --mobile --console-errors --a11y-visual --yes`            | Omit `profileId` (runs `mobile-iphone15`, `console-errors`)                                                                          |
-| Responsive layout          | `haunt <url> --devices --yes`                                          | `mobile`, `tablet`, `desktop`, `desktop-4k`, etc.                                                                                    |
-| Accessibility audit        | `haunt <url> --a11y --yes`                                             | `a11y-screenreader`, `a11y-keyboard`, `a11y-visual`, `a11y-cognitive`                                                                |
-| Failure & resilience chaos | `haunt <url> --resilience --faults --yes`                              | `offline`, `broken-links`, `network-resilience`, `form-resilience`, `image-failure`, `font-failure`, `js-disabled`, `reduced-motion` |
-| Security & performance     | `haunt <url> --security --performance --yes`                           | `security-hygiene`, `performance`                                                                                                    |
-| Internationalization       | `haunt <url> --i18n --yes`                                             | `i18n-rtl`, `i18n-cjk`, `i18n-mixed`                                                                                                 |
-| Cross-browser engines      | `haunt <url> --browsers --yes`                                         | `browser-webkit`, `browser-firefox`, `browser-edge`, `browser-legacy`                                                                |
-| Full 29-rite audit         | `haunt <url> -o json,md --out-dir ./haunt-reports --concurrency --yes` | `full`                                                                                                                               |
+| User goal                  | CLI command                                                                  | MCP `profileId` / Tool                                                                                                                                                                                         |
+| :------------------------- | :--------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Quick smoke check          | `haunt <url> --mobile --console-errors --a11y-visual --yes`                  | Omit `profileId` (runs `mobile-iphone15`, `console-errors`)                                                                                                                                                    |
+| Multi-page site crawl      | `haunt crawl <url> --max-pages 15 --max-depth 2`                             | `crawl-site`                                                                                                                                                                                                   |
+| Interactive flow testing   | `haunt sneak <url> --step "fill:#email=u@x.io" --step "click:#go" --audit`   | `sneak-start` -> `sneak-act` -> `sneak-inspect` -> `sneak-audit` -> `sneak-close`                                                                                                                              |
+| Responsive layout          | `haunt <url> --devices --yes`                                                | `mobile`, `tablet`, `desktop`, `desktop-4k`, etc.                                                                                                                                                              |
+| Accessibility audit        | `haunt <url> --a11y --yes`                                                   | `a11y-screenreader`, `a11y-keyboard`, `a11y-visual`, `a11y-cognitive`                                                                                                                                          |
+| Failure & resilience chaos | `haunt <url> --resilience --faults --yes`                                    | `offline`, `broken-links`, `network-resilience`, `form-resilience`, `image-failure`, `font-failure`, `js-disabled`, `reduced-motion`                                                                           |
+| Security & performance     | `haunt <url> --security --performance --yes`                                 | `security-hygiene`, `performance`                                                                                                                                                                              |
+| Internationalization       | `haunt <url> --i18n --yes`                                                   | `i18n-rtl`, `i18n-cjk`, `i18n-mixed`                                                                                                                                                                           |
+| Cross-browser & modes      | `haunt <url> --browsers --yes`                                               | `browser-webkit`, `browser-firefox`, `browser-edge`, `browser-legacy`, `browser-mobile-safari`, `browser-dark-mode`, `browser-forced-colors`, `browser-zoom-reflow`, `browser-privacy-strict`, `browser-print` |
+| Full 36-rite audit         | `haunt <url> -o json,md,sarif --out-dir ./haunt-reports --concurrency --yes` | `full`                                                                                                                                                                                                         |
 
-For machine-readable output you can inspect directly in the workspace, pass `-o json,md -d ./haunt-reports -y`. See [references/profiles.md](references/profiles.md) for the complete 29-profile catalog and exact flag mappings.
+For machine-readable output you can inspect directly in the workspace, pass `-o json,md,sarif -d ./haunt-reports -y`. See [references/profiles.md](references/profiles.md) for the complete 36-profile catalog and exact flag mappings.
 
 ### Step 2 — Run and Read Evidence
 
@@ -116,5 +118,5 @@ For machine-readable output you can inspect directly in the workspace, pass `-o 
 
 Read these on demand when you need exact catalogs, flags, or integration snippets:
 
-- [references/profiles.md](references/profiles.md) — All 29 testing profiles, viewports, severity policies, category shortcuts, and direct CLI flags.
-- [references/cli-and-mcp.md](references/cli-and-mcp.md) — Full CLI flag/env reference, CI integration, self-update, MCP client configs (Kiro, Claude Code, Cursor, Windsurf, VS Code), all 6 MCP tool schemas, REST API, and troubleshooting.
+- [references/profiles.md](references/profiles.md) — All 36 testing profiles, viewports, severity policies, category shortcuts, and direct CLI flags.
+- [references/cli-and-mcp.md](references/cli-and-mcp.md) — Full CLI flag/env reference (`haunt crawl`, `haunt sneak`, quality gates, SARIF), CI integration, self-update, MCP client configs, all 14 MCP tool schemas, REST API, and troubleshooting.

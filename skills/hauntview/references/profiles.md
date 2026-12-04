@@ -1,6 +1,6 @@
-# HauntView 29 Testing Profiles Reference
+# HauntView 36 Testing Profiles Reference
 
-HauntView ships **29 distinct Playwright testing profiles ("rites")** organized into six categories. Every finding emitted by any profile must include at least one verified evidence item (`screenshot`, `dom`, `request`, `header`, `metric`, `axe`, or `console`).
+HauntView ships **36 distinct Playwright testing profiles ("rites")** organized into six categories. Every finding emitted by any profile must include at least one verified evidence item (`screenshot`, `dom`, `request`, `header`, `metric`, `axe`, or `console`).
 
 ---
 
@@ -8,19 +8,19 @@ HauntView ships **29 distinct Playwright testing profiles ("rites")** organized 
 
 Pass any shortcut flag directly or combine via `--tag <a,b>`:
 
-| CLI Shortcut Flag           | `--tag` Name            | Included Profile IDs                                                                                             |
-| :-------------------------- | :---------------------- | :--------------------------------------------------------------------------------------------------------------- |
-| `--devices`                 | `devices`               | `mobile`, `tablet`, `desktop`, `mobile-iphone15`, `mobile-android`, `tablet-ipad`, `desktop-1080p`, `desktop-4k` |
-| `--a11y`, `--accessibility` | `a11y`, `accessibility` | `a11y-screenreader`, `a11y-keyboard`, `a11y-visual`, `a11y-cognitive`                                            |
-| `--resilience`              | `resilience`            | `offline`, `broken-links`, `network-resilience`, `form-resilience`                                               |
-| `--faults`                  | `faults`                | `image-failure`, `font-failure`, `js-disabled`, `reduced-motion`                                                 |
-| `--browsers`                | `browsers`              | `browser-webkit`, `browser-firefox`, `browser-edge`, `browser-legacy`                                            |
-| `--i18n`                    | `i18n`                  | `i18n-rtl`, `i18n-cjk`, `i18n-mixed`                                                                             |
-| `--security`                | `security`              | `security-hygiene`                                                                                               |
+| CLI Shortcut Flag           | `--tag` Name            | Included Profile IDs                                                                                                                                                                                           |
+| :-------------------------- | :---------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--devices`                 | `devices`               | `mobile`, `tablet`, `desktop`, `mobile-iphone15`, `mobile-android`, `tablet-ipad`, `desktop-1080p`, `desktop-4k`                                                                                               |
+| `--a11y`, `--accessibility` | `a11y`, `accessibility` | `a11y-screenreader`, `a11y-keyboard`, `a11y-visual`, `a11y-cognitive`                                                                                                                                          |
+| `--resilience`              | `resilience`            | `offline`, `broken-links`, `network-resilience`, `form-resilience`                                                                                                                                             |
+| `--faults`                  | `faults`                | `image-failure`, `font-failure`, `js-disabled`, `reduced-motion`                                                                                                                                               |
+| `--browsers`                | `browsers`              | `browser-webkit`, `browser-firefox`, `browser-edge`, `browser-legacy`, `browser-mobile-safari`, `browser-dark-mode`, `browser-forced-colors`, `browser-zoom-reflow`, `browser-privacy-strict`, `browser-print` |
+| `--i18n`                    | `i18n`                  | `i18n-rtl`, `i18n-cjk`, `i18n-mixed`                                                                                                                                                                           |
+| `--security`                | `security`              | `security-hygiene`                                                                                                                                                                                             |
 
 ---
 
-## Complete 29-Profile Catalog
+## Complete 36-Profile Catalog
 
 ### 1. Device & Viewport Profiles (8)
 
@@ -52,14 +52,20 @@ Pass any shortcut flag directly or combine via `--tag <a,b>`:
 | `i18n-cjk`   | `--i18n-cjk`    | `ja-JP` | CJK glyph font stack, line-breaking / word-break overflow, ruby annotations          |
 | `i18n-mixed` | `--i18n-mixed`  | `hi-IN` | Mixed-script Devanagari + Latin rendering, ligatures, diacritics                     |
 
-### 4. Browser Compatibility Profiles (4)
+### 4. Browser Compatibility & Mode Profiles (10)
 
-| Profile ID        | Direct CLI Flag                  | Engine        | What It Checks                                                                                                |
-| :---------------- | :------------------------------- | :------------ | :------------------------------------------------------------------------------------------------------------ |
-| `browser-webkit`  | `--browser-webkit`, `--webkit`   | WebKit        | Safari/WebKit rendering baseline and console errors                                                           |
-| `browser-firefox` | `--browser-firefox`, `--firefox` | Gecko         | `-webkit-*` properties without standard fallbacks, Gecko runtime errors                                       |
-| `browser-edge`    | `--browser-edge`, `--edge`       | Blink / Edge  | Native Microsoft Edge (`channel: 'msedge'` on Windows), Windows High Contrast (`forced-colors`), PWA manifest |
-| `browser-legacy`  | `--browser-legacy`               | Legacy compat | CSS custom properties, CSS Grid fallbacks, ES6+ syntax in inline scripts                                      |
+| Profile ID               | Direct CLI Flag                  | Engine / Mode     | What It Checks                                                                                                |
+| :----------------------- | :------------------------------- | :---------------- | :------------------------------------------------------------------------------------------------------------ |
+| `browser-webkit`         | `--browser-webkit`, `--webkit`   | WebKit            | Safari/WebKit rendering baseline and console errors                                                           |
+| `browser-firefox`        | `--browser-firefox`, `--firefox` | Gecko             | `-webkit-*` properties without standard fallbacks, Gecko runtime errors                                       |
+| `browser-edge`           | `--browser-edge`, `--edge`       | Blink / Edge      | Native Microsoft Edge (`channel: 'msedge'` on Windows), Windows High Contrast (`forced-colors`), PWA manifest |
+| `browser-legacy`         | `--browser-legacy`               | Legacy compat     | CSS custom properties, CSS Grid fallbacks, ES6+ syntax in inline scripts                                      |
+| `browser-mobile-safari`  | `--browser-mobile-safari`        | iOS WebKit        | Inputs with font-size `<16px` auto-zoom, `100vh`, `safe-area-inset-bottom`, horizontal overflow               |
+| `browser-dark-mode`      | `--browser-dark-mode`            | Dark color scheme | `prefers-color-scheme: dark` contrast & light-surface flash leaks                                             |
+| `browser-forced-colors`  | `--browser-forced-colors`        | Forced Colors     | `forced-colors: active` High Contrast borders, SVG `currentColor`, focus outlines                             |
+| `browser-zoom-reflow`    | `--browser-zoom-reflow`          | 320px / 200%      | WCAG 1.4.10 320px viewport reflow overflow & 200% font-scale clipping                                         |
+| `browser-privacy-strict` | `--browser-privacy-strict`       | Strict Privacy    | Denies `localStorage`/`sessionStorage`/`cookies` to detect uncaught `SecurityError` crashes                   |
+| `browser-print`          | `--browser-print`                | `@media print`    | Detects hidden `display: none` print bodies, low-contrast text, missing print href cues                       |
 
 ### 5. Resilience & Fault Injection Profiles (8)
 

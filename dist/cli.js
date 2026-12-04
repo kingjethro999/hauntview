@@ -19,7 +19,7 @@ var VERSION;
 var init_version = __esm({
   "src/version.ts"() {
     "use strict";
-    VERSION = "0.12.4";
+    VERSION = "0.12.5";
   }
 });
 

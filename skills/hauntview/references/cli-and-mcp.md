@@ -46,17 +46,21 @@ haunt self-update   # Update to the latest GitHub Release (aliases: update, upgr
 
 ### Core Flags
 
-| Flag                       | Short | Purpose                                                            | Default                   |
-| :------------------------- | :---- | :----------------------------------------------------------------- | :------------------------ |
-| `--output <formats>`       | `-o`  | Comma-separated report formats: `zip`, `html`, `md`, `json`        | Saved config (`zip,html`) |
-| `--out-dir <path>`         | `-d`  | Report output directory (`.`, `~`, or absolute path)               | Saved config (`.`)        |
-| `--profiles <ids>`         | `-p`  | Explicit comma-separated profile IDs                               | All 29 profiles           |
-| `--tag <tags>` / `--tags`  |       | Category tags or profile IDs (`a11y,resilience,mobile`)            | —                         |
-| `--concurrency`            | `-c`  | Enable bounded parallel browser workers                            | Saved config (`false`)    |
-| `--no-concurrency`         |       | Force sequential execution                                         | —                         |
-| `--concurrency-amount <n>` | `-a`  | Worker count (clamped to `min(floor(cores/2), floor(ramGB/2), 8)`) | `2`                       |
-| `--interactive`            | `-i`  | Prompt interactively for output formats                            | `false`                   |
-| `--yes`                    | `-y`  | Non-interactive CI mode (skip all prompts)                         | `false`                   |
+| Flag                       | Short | Purpose                                                              | Default                   |
+| :------------------------- | :---- | :------------------------------------------------------------------- | :------------------------ |
+| `--output <formats>`       | `-o`  | Comma-separated report formats: `zip`, `html`, `md`, `json`, `sarif` | Saved config (`zip,html`) |
+| `--sarif`                  |       | Write SARIF 2.1.0 report alongside configured exports                | `false`                   |
+| `--fail-on <level>`        |       | Quality gate severity threshold (`error`, `warning`, `info`, `none`) | Error (when gated)        |
+| `--min-score <n>`          |       | Fail CI exit code if resilience score drops below `0-100`            | Unset                     |
+| `--config <path>`          |       | Load `.hauntrc.json` / `haunt.config.json` suppressions & policies   | Auto-discovered           |
+| `--out-dir <path>`         | `-d`  | Report output directory (`.`, `~`, or absolute path)                 | Saved config (`.`)        |
+| `--profiles <ids>`         | `-p`  | Explicit comma-separated profile IDs                                 | All 36 profiles           |
+| `--tag <tags>` / `--tags`  |       | Category tags or profile IDs (`a11y,resilience,mobile`)              | —                         |
+| `--concurrency`            | `-c`  | Enable bounded parallel browser workers                              | Saved config (`false`)    |
+| `--no-concurrency`         |       | Force sequential execution                                           | —                         |
+| `--concurrency-amount <n>` | `-a`  | Worker count (clamped to `min(floor(cores/2), floor(ramGB/2), 8)`)   | `2`                       |
+| `--interactive`            | `-i`  | Prompt interactively for output formats                              | `false`                   |
+| `--yes`                    | `-y`  | Non-interactive CI mode (skip all prompts)                           | `false`                   |
 
 ### Environment Variables
 
@@ -134,16 +138,31 @@ From a cloned HauntView repo (`pnpm install`):
   ```
 - **Kiro Power (one-click):** Kiro IDE → **Powers** → **Add Custom Power** → **Import power from GitHub** → `https://github.com/kingjethro999/hauntview`.
 
-### MCP Tool Contracts (6 Tools)
+### Multi-Page Crawling (`haunt crawl` / `haunt prowl`) & Interactive Mode (`haunt sneak`)
+
+```sh
+haunt crawl https://example.com --max-pages 15 --max-depth 2 --fail-on error --out ./crawl.json
+haunt sneak https://example.com/checkout --step "fill:#email=a@b.com" --step "click:#submit" --step "assert:no-console-errors" --audit
+```
+
+### MCP Tool Contracts (14 Tools)
 
 Every MCP tool responds with `{ ok: true, data }` or `{ ok: false, error: { code, message, hint } }`:
 
-1. `list-test-profiles` — `{}` → `{ total: 29, profiles: [{ id, name, description, viewport, timeout }] }`
-2. `run-test-profile` — `{ url: string, profileId?: string, concurrency?: boolean, concurrencyAmount?: number }` → executes rite(s) and returns `runId` + structured report. Omit `profileId` for default smoke suite (`mobile-iphone15`, `console-errors`).
-3. `get-run-status` — `{ runId: string }` → progress & severity counters for a run.
-4. `get-latest-report` — `{}` → full structured JSON report of the most recent SQLite-persisted run (`.hauntview/data/hauntview.db`).
-5. `compare-runs` — `{ runId1: string, runId2: string }` → finding and visual regression diff between two runs.
-6. `export-report` — `{ runId: string, format: "html" | "markdown" | "json" }` → self-contained report payload.
+1. `list-test-profiles` — `{}` -> `{ total: 36, profiles: [{ id, name, description, viewport, timeout }] }`
+2. `run-test-profile` — `{ url, profileId?, profiles?, concurrency?, concurrencyAmount? }` -> executes rite(s) and returns `runId` + structured report.
+3. `get-run-status` — `{ runId }` -> progress & severity counters for a run.
+4. `get-latest-report` — `{}` -> full structured JSON report of the most recent SQLite-persisted run.
+5. `compare-runs` — `{ runId1, runId2 }` -> finding and visual regression diff between two runs.
+6. `export-report` — `{ runId, format: "html" | "markdown" | "json" | "sarif" }` -> self-contained report or SARIF 2.1.0 payload.
+7. `list-runs` — `{ limit?, urlContains?, hasErrors? }` -> browse stored run summaries.
+8. `get-run-findings` — `{ runId, severity?, category?, profileId? }` -> filter evidence-backed findings.
+9. `crawl-site` — `{ url, maxPages?, maxDepth?, profiles?, includePatterns?, excludePatterns?, concurrency? }` -> same-origin BFS crawler ("The Prowl") with site-wide deduplication & `worstPages`.
+10. `sneak-start` — `{ url, browser?, viewport?, colorScheme?, reducedMotion?, locale?, timeoutMs? }` -> start stateful interactive Playwright session ("The Sneak").
+11. `sneak-act` — `{ sessionId, action? | actions?, stopOnFailure? }` -> execute deterministic clicks, fills, assertions, waits, or screenshots with per-step console/network deltas.
+12. `sneak-inspect` — `{ sessionId, captureScreenshot?, fullPage?, includeText? }` -> extract live DOM landmarks, interactive CSS selectors, overflow metrics, and text preview.
+13. `sneak-audit` — `{ sessionId, checks? }` -> audit the current interacted DOM without reloading, returning evidence-backed findings and resilience score.
+14. `sneak-close` — `{ sessionId? | closeAll? }` -> close one or all interactive Sneak sessions.
 
 ---
 
