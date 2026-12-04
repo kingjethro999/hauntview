@@ -9,6 +9,7 @@ import { Command } from 'commander';
 import { VERSION } from '../version';
 import { runHaunt } from './runner';
 import { runCrawl } from './crawl-runner';
+import { runSneak } from './sneak-runner';
 import { runSetup } from './setup';
 import { runDoctor } from './doctor';
 import { runSelfUpdate } from './self-update';
@@ -135,6 +136,34 @@ program
   .option('--json', 'Emit JSON crawl report to stdout')
   .action(async (url, options) => {
     await runCrawl(url, options);
+  });
+
+// Sneak command: haunt sneak <url>
+program
+  .command('sneak <url>')
+  .description(
+    'Stateful interactive browser session runner ("The Sneak") with live console/network deltas, assertions, and DOM audit'
+  )
+  .option(
+    '--step <expr>',
+    'Repeatable inline step (e.g. "fill:#email=a@b.com", "click:#submit", "assert:visible:#ok")',
+    (val: string, prev: string[] = []) => prev.concat([val]),
+    [] as string[]
+  )
+  .option('--script <file>', 'Path to a JSON array/object of SneakAction steps')
+  .option('--browser <engine>', 'Browser engine (chromium|webkit|firefox|edge)', 'chromium')
+  .option('--viewport <WxH>', 'Viewport size such as 390x844 or 1280x800')
+  .option('--dark', 'Emulate prefers-color-scheme: dark')
+  .option('--reduced-motion', 'Emulate prefers-reduced-motion: reduce')
+  .option('--inspect', 'Output live DOM snapshot after steps')
+  .option(
+    '--audit',
+    'Audit current interacted DOM for live console, network, a11y & overflow issues'
+  )
+  .option('--no-stop-on-failure', 'Continue remaining steps even after a failed assertion')
+  .option('--json', 'Emit full structured JSON session feedback to stdout')
+  .action(async (url, options) => {
+    await runSneak(url, options);
   });
 
 program.parseAsync(process.argv).catch((err) => {
