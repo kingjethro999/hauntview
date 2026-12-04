@@ -4,7 +4,7 @@
 import { Command } from "commander";
 
 // src/version.ts
-var VERSION = "0.9.3";
+var VERSION = "0.9.4";
 
 // src/cli/runner.ts
 import * as fs11 from "fs";
@@ -1256,6 +1256,43 @@ var FindingClassifier = class {
         category: "i18n",
         severity: "warning",
         canonical: "Internationalization layout or script rendering issue detected"
+      },
+      // Extended browser & viewport resilience rules
+      {
+        pattern: /ios safari zoom|safe-area-inset-bottom|100vh without 100dvh/i,
+        category: "browser-compatibility",
+        severity: "warning",
+        canonical: "Mobile Safari viewport or input zoom compatibility issue detected"
+      },
+      {
+        pattern: /prefers-color-scheme: dark|in dark mode|dark background/i,
+        category: "browser-compatibility",
+        severity: "warning",
+        canonical: "Dark color-scheme surface or contrast adaptation issue detected"
+      },
+      {
+        pattern: /forced-colors|high contrast|currentcolor/i,
+        category: "accessibility",
+        severity: "warning",
+        canonical: "Windows High Contrast (forced-colors) visibility issue detected"
+      },
+      {
+        pattern: /wcag 1\.4\.(?:4|10)|320px width|200% zoom|200% text scaling/i,
+        category: "accessibility",
+        severity: "warning",
+        canonical: "WCAG 320px reflow or 200% text zoom failure detected"
+      },
+      {
+        pattern: /web storage|strict privacy|securityerror|localstorage|sessionstorage/i,
+        category: "resilience",
+        severity: "error",
+        canonical: "Application failed under strict Web Storage privacy restrictions"
+      },
+      {
+        pattern: /@media print|print view|print layout width/i,
+        category: "browser-compatibility",
+        severity: "warning",
+        canonical: "Print media stylesheet layout or visibility issue detected"
       }
     ];
   }
