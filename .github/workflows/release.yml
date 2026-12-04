@@ -104,6 +104,13 @@ jobs:
           npx skills add kingjethro999/hauntview
           \`\`\`
 
+          ### Highlights in ${TAG}
+          - **36 Testing Profiles ("Rites"):** Expanded browser compatibility & mode matrix (\`browser-mobile-safari\`, \`browser-dark-mode\`, \`browser-forced-colors\`, \`browser-zoom-reflow\`, \`browser-privacy-strict\`, \`browser-print\`) with cross-engine Visual Diff.
+          - **Multi-Page Site Crawler (\`haunt crawl\` / \`prowl\` / \`crawl-site\` MCP):** Same-origin BFS discovery, depth & page limits, site-wide deduplication, and lowest-scoring \`worstPages\` ranking.
+          - **Stateful Interactive Browser (\`haunt sneak\` / \`sneak-*\` MCP):** Give AI agents live hands & eyes with deterministic actions/assertions, per-step console & network error deltas, DOM inspection, and live in-place audits across **14 MCP tools**.
+          - **CI Quality Gates & Reporting:** Deterministic resilience scoring (\`0-100\`, \`A+\`–\`F\`), \`.hauntrc.json\` suppressions, \`--fail-on\`, \`--min-score\`, and **SARIF 2.1.0** export.
+          - **Sponsor Development:** https://github.com/sponsors/kingjethro999
+
           > **Note:** Official HauntView CLI releases are distributed via GitHub Releases and \`hauntview.onrender.com/install\`. The legacy npm package is frozen at \`v0.1.9\`.
 
           ---
