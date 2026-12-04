@@ -172,10 +172,16 @@ const ROUTES: Record<string, string> = {
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no, maximum-scale=1" />
     <title>Mobile Safari Zoom Locked</title>
+    <style>
+      .hero-vh { height: 100vh; }
+      input { font-size: 12px; }
+    </style>
   </head>
   <body>
-    <main>
-      <h1>Pinch zoom blocked</h1>
+    <main class="hero-vh">
+      <h1>Pinch zoom blocked & iOS auto-zoom input</h1>
+      <label for="ios-email">Email</label>
+      <input id="ios-email" name="email" type="email" value="" />
       <button style="width: 16px; height: 16px;">Tiny</button>
     </main>
   </body>
