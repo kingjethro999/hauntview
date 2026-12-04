@@ -8,6 +8,7 @@
 import { Command } from 'commander';
 import { VERSION } from '../version';
 import { runHaunt } from './runner';
+import { runCrawl } from './crawl-runner';
 import { runSetup } from './setup';
 import { runDoctor } from './doctor';
 import { runSelfUpdate } from './self-update';
@@ -107,6 +108,33 @@ program
   .description('Update HauntView to the latest GitHub Release')
   .action(async () => {
     await runSelfUpdate();
+  });
+
+// Crawl command: haunt crawl <url> (alias: prowl)
+program
+  .command('crawl <url>')
+  .alias('prowl')
+  .description(
+    'Multi-page same-origin site crawler ("The Prowl") with site-wide resilience scoring'
+  )
+  .option('--max-pages <n>', 'Maximum pages to crawl (1-50, default: 10)')
+  .option('--max-depth <n>', 'Maximum link depth from seed URL (0-5, default: 2)')
+  .option(
+    '--profiles <list>',
+    'Comma-separated profile IDs or tag group names (e.g. a11y,browsers)'
+  )
+  .option('--include <patterns...>', 'Include only URLs matching regex/substring patterns')
+  .option('--exclude <patterns...>', 'Exclude URLs matching regex/substring patterns')
+  .option('--concurrency <n>', 'Profiles executed concurrently per page (default: 1)')
+  .option(
+    '--fail-on <level>',
+    'Fail CI quality gate on severity threshold (error|warning|info|none)'
+  )
+  .option('--min-score <n>', 'Minimum required site resilience score (0-100)')
+  .option('-o, --out <path>', 'Write crawl report to file (.json or .md)')
+  .option('--json', 'Emit JSON crawl report to stdout')
+  .action(async (url, options) => {
+    await runCrawl(url, options);
   });
 
 program.parseAsync(process.argv).catch((err) => {
