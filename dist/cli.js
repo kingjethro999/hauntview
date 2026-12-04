@@ -4,7 +4,7 @@
 import { Command } from "commander";
 
 // src/version.ts
-var VERSION = "0.9.4";
+var VERSION = "0.9.5";
 
 // src/cli/runner.ts
 import * as fs11 from "fs";
@@ -8245,6 +8245,1213 @@ var BrowserWebKitProfile = class {
   }
 };
 
+// src/profiles/browser-mobile-safari.ts
+var BrowserMobileSafariProfile = class {
+  constructor(profileId = "browser-mobile-safari", profileName = "Browser - Mobile Safari") {
+    this.profileId = profileId;
+    this.profileName = profileName;
+  }
+  async execute(page, url) {
+    const startTime = Date.now();
+    const findings = [];
+    const consoleErrors = [];
+    const onConsole = (msg) => {
+      if (msg.type() === "error") {
+        consoleErrors.push(msg.text());
+      }
+    };
+    const onPageError = (err) => {
+      consoleErrors.push(err.message || String(err));
+    };
+    page.on("console", onConsole);
+    if (typeof page.on === "function") {
+      page.on("pageerror", onPageError);
+    }
+    try {
+      await navigateResilient(page, url);
+      const audit = await page.evaluate(() => {
+        const smallFontInputs = [];
+        const inputs = Array.from(document.querySelectorAll("input, select, textarea"));
+        for (const el of inputs) {
+          const rect = el.getBoundingClientRect();
+          if (rect.width === 0 && rect.height === 0) continue;
+          const fontSize = parseFloat(window.getComputedStyle(el).fontSize || "16");
+          if (Number.isFinite(fontSize) && fontSize < 16) {
+            const tag = el.tagName.toLowerCase();
+            const id = el.id ? `#${el.id}` : "";
+            const name = el.getAttribute("name") ? `[name="${el.getAttribute("name")}"]` : "";
+            smallFontInputs.push({
+              selector: `${tag}${id}${name}`,
+              fontSize: Math.round(fontSize * 10) / 10
+            });
+            if (smallFontInputs.length >= 10) break;
+          }
+        }
+        let unsafe100vhCount = 0;
+        let hasSafeAreaRule = false;
+        for (const sheet of Array.from(document.styleSheets)) {
+          try {
+            for (const rule of Array.from(sheet.cssRules || [])) {
+              const cssText = rule.cssText || "";
+              if (/\b100vh\b/i.test(cssText) && !/\b100[ds]vh\b|-webkit-fill-available/i.test(cssText)) {
+                unsafe100vhCount++;
+              }
+              if (/safe-area-inset-bottom/i.test(cssText)) {
+                hasSafeAreaRule = true;
+              }
+            }
+          } catch {
+          }
+        }
+        const fixedBottomNoSafeArea = [];
+        if (!hasSafeAreaRule) {
+          for (const el of Array.from(document.querySelectorAll("*"))) {
+            const cs = window.getComputedStyle(el);
+            if (cs.position === "fixed") {
+              const rect = el.getBoundingClientRect();
+              if (rect.height > 0 && rect.bottom >= window.innerHeight - 4) {
+                const tag = el.tagName.toLowerCase();
+                const id = el.id ? `#${el.id}` : "";
+                fixedBottomNoSafeArea.push(`${tag}${id}`);
+                if (fixedBottomNoSafeArea.length >= 5) break;
+              }
+            }
+          }
+        }
+        const horizontalOverflowPx = Math.max(
+          0,
+          Math.round(document.documentElement.scrollWidth - document.documentElement.clientWidth)
+        );
+        return {
+          smallFontInputs,
+          unsafe100vhCount,
+          fixedBottomNoSafeArea,
+          horizontalOverflowPx
+        };
+      });
+      if (audit.smallFontInputs.length > 0) {
+        const minFont = Math.min(...audit.smallFontInputs.map((i) => i.fontSize));
+        findings.push(
+          buildProfileFinding({
+            id: `${this.profileId}-ios-input-zoom`,
+            profileId: this.profileId,
+            severity: "warning",
+            category: "browser-compatibility",
+            message: `${audit.smallFontInputs.length} form field(s) have font-size < 16px (min ${minFont}px), causing forced iOS Safari zoom on focus`,
+            location: { selector: audit.smallFontInputs[0].selector },
+            details: { smallFontInputs: audit.smallFontInputs },
+            evidence: audit.smallFontInputs.slice(0, 5).map((item) => ({
+              kind: "dom",
+              selector: item.selector,
+              snippet: sanitizeUntrusted(
+                `font-size: ${item.fontSize}px (< 16px triggers iOS zoom)`
+              )
+            }))
+          })
+        );
+      }
+      if (audit.unsafe100vhCount > 0) {
+        findings.push(
+          buildProfileFinding({
+            id: `${this.profileId}-unsafe-100vh`,
+            profileId: this.profileId,
+            severity: "info",
+            category: "browser-compatibility",
+            message: `${audit.unsafe100vhCount} stylesheet rule(s) use 100vh without 100dvh/100svh fallback on Mobile Safari`,
+            evidence: [
+              {
+                kind: "metric",
+                name: "unsafe100vhRules",
+                value: audit.unsafe100vhCount,
+                unit: "rules",
+                threshold: 0
+              }
+            ]
+          })
+        );
+      }
+      if (audit.fixedBottomNoSafeArea.length > 0) {
+        findings.push(
+          buildProfileFinding({
+            id: `${this.profileId}-safe-area-bottom`,
+            profileId: this.profileId,
+            severity: "info",
+            category: "browser-compatibility",
+            message: `${audit.fixedBottomNoSafeArea.length} fixed bottom element(s) lack safe-area-inset-bottom clearance for notched iPhones`,
+            location: { selector: audit.fixedBottomNoSafeArea[0] },
+            evidence: [
+              {
+                kind: "dom",
+                selector: audit.fixedBottomNoSafeArea[0],
+                snippet: sanitizeUntrusted(
+                  `Fixed bottom elements without env(safe-area-inset-bottom): ${audit.fixedBottomNoSafeArea.join(", ")}`
+                )
+              }
+            ]
+          })
+        );
+      }
+      if (audit.horizontalOverflowPx > 2) {
+        findings.push(
+          buildProfileFinding({
+            id: `${this.profileId}-horizontal-overflow`,
+            profileId: this.profileId,
+            severity: audit.horizontalOverflowPx > 40 ? "error" : "warning",
+            category: "layout",
+            message: `Mobile Safari horizontal overflow of ${audit.horizontalOverflowPx}px detected`,
+            evidence: [
+              {
+                kind: "metric",
+                name: "horizontalOverflowPx",
+                value: audit.horizontalOverflowPx,
+                unit: "px",
+                threshold: 2
+              }
+            ]
+          })
+        );
+      }
+      if (consoleErrors.length > 0) {
+        findings.push(
+          buildProfileFinding({
+            id: `${this.profileId}-console-errors`,
+            profileId: this.profileId,
+            severity: "error",
+            category: "browser-compatibility",
+            message: `${consoleErrors.length} runtime error(s) in Mobile Safari / WebKit`,
+            evidence: consoleErrors.slice(0, 5).map((text) => ({
+              kind: "console",
+              level: "error",
+              text: sanitizeUntrusted(text)
+            }))
+          })
+        );
+      }
+    } catch (error) {
+      findings.push(
+        buildProfileFinding({
+          id: `${this.profileId}-execution-error`,
+          profileId: this.profileId,
+          severity: "error",
+          category: "execution",
+          message: `Mobile Safari compatibility test error: ${error instanceof Error ? error.message : String(error)}`,
+          evidence: executionErrorEvidence(error instanceof Error ? error.message : String(error))
+        })
+      );
+    } finally {
+      if (typeof page.off === "function") {
+        page.off("console", onConsole);
+        page.off("pageerror", onPageError);
+      }
+    }
+    const endTime = Date.now();
+    const browserVersion = page.context().browser()?.version() ?? "unknown";
+    return {
+      profileId: this.profileId,
+      profileName: this.profileName,
+      success: findings.filter((f) => f.severity === "error").length === 0,
+      startTime,
+      endTime,
+      duration: endTime - startTime,
+      findings,
+      screenshots: [],
+      metadata: {
+        browserEngine: "webkit",
+        browserVersion,
+        nodeVersion: process.version
+      }
+    };
+  }
+};
+
+// src/profiles/browser-dark-mode.ts
+var BrowserDarkModeProfile = class {
+  constructor(profileId = "browser-dark-mode", profileName = "Browser - Dark Mode") {
+    this.profileId = profileId;
+    this.profileName = profileName;
+  }
+  async execute(browser, url, profileContext, screenshotManager) {
+    const startTime = Date.now();
+    const findings = [];
+    const consoleErrors = [];
+    const viewport = profileContext?.viewport ?? {
+      width: 1280,
+      height: 800,
+      deviceScaleFactor: 1,
+      isMobile: false,
+      hasTouch: false
+    };
+    let screenshotMeta = null;
+    const context = await browser.newContext({
+      colorScheme: "dark",
+      viewport: { width: viewport.width, height: viewport.height }
+    });
+    const page = await context.newPage();
+    const onConsole = (msg) => {
+      if (msg.type() === "error") {
+        consoleErrors.push(msg.text());
+      }
+    };
+    const onPageError = (err) => {
+      consoleErrors.push(err.message || String(err));
+    };
+    page.on("console", onConsole);
+    if (typeof page.on === "function") {
+      page.on("pageerror", onPageError);
+    }
+    try {
+      await navigateResilient(page, url);
+      if (screenshotManager) {
+        try {
+          screenshotMeta = await screenshotManager.captureScreenshot(
+            page,
+            this.profileId,
+            url,
+            viewport,
+            { fullPage: false }
+          );
+        } catch (screenshotErr) {
+          console.warn(`Could not capture screenshot for ${this.profileId}:`, screenshotErr);
+        }
+      }
+      const audit = await page.evaluate(() => {
+        const parseRgb = (raw) => {
+          const m = raw.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)/i);
+          if (!m) return null;
+          return [Number(m[1]), Number(m[2]), Number(m[3]), m[4] !== void 0 ? Number(m[4]) : 1];
+        };
+        const relativeLuminance = (r, g, b) => {
+          const toLinear = (v) => {
+            const s = v / 255;
+            return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+          };
+          return 0.2126 * toLinear(r) + 0.7152 * toLinear(g) + 0.0722 * toLinear(b);
+        };
+        const contrastRatio = (c1, c2) => {
+          const l1 = relativeLuminance(c1[0], c1[1], c1[2]);
+          const l2 = relativeLuminance(c2[0], c2[1], c2[2]);
+          const bright = Math.max(l1, l2);
+          const dark = Math.min(l1, l2);
+          return (bright + 0.05) / (dark + 0.05);
+        };
+        const findEffectiveBg = (el) => {
+          let cur = el;
+          while (cur) {
+            const bg = parseRgb(window.getComputedStyle(cur).backgroundColor);
+            if (bg && bg[3] > 0.1) return bg;
+            cur = cur.parentElement;
+          }
+          return [255, 255, 255, 1];
+        };
+        const prefersDarkMatched = window.matchMedia("(prefers-color-scheme: dark)").matches;
+        const bodyStyle = window.getComputedStyle(document.body || document.documentElement);
+        const bodyBgRaw = bodyStyle.backgroundColor;
+        const bodyColorRaw = bodyStyle.color;
+        const bodyBg = parseRgb(bodyBgRaw);
+        const bodyLum = bodyBg ? relativeLuminance(bodyBg[0], bodyBg[1], bodyBg[2]) : 1;
+        const bodyStaysPureWhite = bodyBg !== null && bodyBg[0] >= 250 && bodyBg[1] >= 250 && bodyBg[2] >= 250;
+        const lowContrastSamples = [];
+        const textCandidates = Array.from(
+          document.querySelectorAll("h1, h2, h3, p, a, button, label, span")
+        );
+        for (const el of textCandidates) {
+          if (lowContrastSamples.length >= 6) break;
+          if ((el.textContent || "").trim().length < 2) continue;
+          const rect = el.getBoundingClientRect();
+          if (rect.width === 0 || rect.height === 0) continue;
+          const cs = window.getComputedStyle(el);
+          const fg = parseRgb(cs.color);
+          const bg = findEffectiveBg(el);
+          if (!fg) continue;
+          const ratio = Math.round(contrastRatio(fg, bg) * 100) / 100;
+          if (ratio < 3) {
+            const tag = el.tagName.toLowerCase();
+            const id = el.id ? `#${el.id}` : "";
+            lowContrastSamples.push({
+              selector: `${tag}${id}`,
+              ratio,
+              fg: cs.color,
+              bg: `rgb(${bg[0]}, ${bg[1]}, ${bg[2]})`
+            });
+          }
+        }
+        const transparentImagesOnDarkBg = [];
+        if (bodyLum < 0.2) {
+          for (const img of Array.from(document.querySelectorAll("img"))) {
+            if (transparentImagesOnDarkBg.length >= 5) break;
+            const src = (img.getAttribute("src") || "").toLowerCase();
+            if (src.endsWith(".png") || src.endsWith(".svg")) {
+              const cs = window.getComputedStyle(img);
+              const bg = parseRgb(cs.backgroundColor);
+              const isTransparent = !bg || bg[3] === 0;
+              if (isTransparent) {
+                transparentImagesOnDarkBg.push(src.slice(0, 120));
+              }
+            }
+          }
+        }
+        return {
+          prefersDarkMatched,
+          bodyBackground: bodyBgRaw,
+          bodyColor: bodyColorRaw,
+          bodyStaysPureWhite,
+          lowContrastSamples,
+          transparentImagesOnDarkBg
+        };
+      });
+      if (audit.bodyStaysPureWhite) {
+        findings.push(
+          buildProfileFinding({
+            id: `${this.profileId}-no-dark-adaptation`,
+            profileId: this.profileId,
+            severity: "info",
+            category: "browser-compatibility",
+            message: "Page background remains stark white (rgb(255,255,255)) under prefers-color-scheme: dark",
+            details: {
+              prefersDarkMatched: audit.prefersDarkMatched,
+              bodyBackground: audit.bodyBackground,
+              canonicalFinding: { confidence: "observed" }
+            },
+            evidence: [
+              {
+                kind: "metric",
+                name: "darkModePureWhiteBackground",
+                value: 1,
+                unit: "boolean",
+                threshold: 0
+              }
+            ]
+          })
+        );
+      }
+      if (audit.lowContrastSamples.length > 0) {
+        const minRatio = Math.min(...audit.lowContrastSamples.map((s) => s.ratio));
+        findings.push(
+          buildProfileFinding({
+            id: `${this.profileId}-low-contrast`,
+            profileId: this.profileId,
+            severity: "warning",
+            category: "accessibility",
+            message: `${audit.lowContrastSamples.length} text element(s) fall below 3.0:1 contrast in dark mode (lowest ${minRatio}:1)`,
+            location: { selector: audit.lowContrastSamples[0].selector },
+            details: {
+              samples: audit.lowContrastSamples,
+              canonicalFinding: { confidence: "measured" }
+            },
+            evidence: audit.lowContrastSamples.slice(0, 5).map((sample) => ({
+              kind: "dom",
+              selector: sample.selector,
+              snippet: sanitizeUntrusted(
+                `contrast ${sample.ratio}:1 (${sample.fg} on ${sample.bg})`
+              )
+            }))
+          })
+        );
+      }
+      if (audit.transparentImagesOnDarkBg.length > 0) {
+        findings.push(
+          buildProfileFinding({
+            id: `${this.profileId}-transparent-img-dark-bg`,
+            profileId: this.profileId,
+            severity: "info",
+            category: "browser-compatibility",
+            message: `${audit.transparentImagesOnDarkBg.length} transparent PNG/SVG image(s) rendered over a dark background \u2014 verify visibility`,
+            details: {
+              images: audit.transparentImagesOnDarkBg,
+              canonicalFinding: { confidence: "heuristic" }
+            },
+            evidence: audit.transparentImagesOnDarkBg.slice(0, 5).map((src) => ({
+              kind: "dom",
+              selector: `img[src*="${src.slice(0, 40)}"]`,
+              snippet: sanitizeUntrusted(src)
+            }))
+          })
+        );
+      }
+      if (consoleErrors.length > 0) {
+        findings.push(
+          buildProfileFinding({
+            id: `${this.profileId}-console-errors`,
+            profileId: this.profileId,
+            severity: "error",
+            category: "browser-compatibility",
+            message: `${consoleErrors.length} runtime error(s) under dark color scheme`,
+            evidence: consoleErrors.slice(0, 5).map((text) => ({
+              kind: "console",
+              level: "error",
+              text: sanitizeUntrusted(text)
+            }))
+          })
+        );
+      }
+    } catch (error) {
+      findings.push(
+        buildProfileFinding({
+          id: `${this.profileId}-execution-error`,
+          profileId: this.profileId,
+          severity: "error",
+          category: "execution",
+          message: `Dark mode profile error: ${error instanceof Error ? error.message : String(error)}`,
+          evidence: executionErrorEvidence(error instanceof Error ? error.message : String(error))
+        })
+      );
+    } finally {
+      if (typeof page.off === "function") {
+        page.off("console", onConsole);
+        page.off("pageerror", onPageError);
+      }
+      await context.close();
+    }
+    const endTime = Date.now();
+    return {
+      profileId: this.profileId,
+      profileName: this.profileName,
+      success: findings.filter((f) => f.severity === "error").length === 0,
+      startTime,
+      endTime,
+      duration: endTime - startTime,
+      findings,
+      screenshots: screenshotMeta ? [screenshotMeta] : [],
+      metadata: {
+        browserEngine: "chromium",
+        browserVersion: browser.version() || "unknown",
+        nodeVersion: process.version
+      }
+    };
+  }
+};
+
+// src/profiles/browser-forced-colors.ts
+var BrowserForcedColorsProfile = class {
+  constructor(profileId = "browser-forced-colors", profileName = "Browser - Forced Colors") {
+    this.profileId = profileId;
+    this.profileName = profileName;
+  }
+  async execute(browser, url, profileContext, screenshotManager) {
+    const startTime = Date.now();
+    const findings = [];
+    const consoleErrors = [];
+    const viewport = profileContext?.viewport ?? {
+      width: 1280,
+      height: 800,
+      deviceScaleFactor: 1,
+      isMobile: false,
+      hasTouch: false
+    };
+    let screenshotMeta = null;
+    const context = await browser.newContext({
+      forcedColors: "active",
+      viewport: { width: viewport.width, height: viewport.height }
+    });
+    const page = await context.newPage();
+    const onConsole = (msg) => {
+      if (msg.type() === "error") {
+        consoleErrors.push(msg.text());
+      }
+    };
+    const onPageError = (err) => {
+      consoleErrors.push(err.message || String(err));
+    };
+    page.on("console", onConsole);
+    if (typeof page.on === "function") {
+      page.on("pageerror", onPageError);
+    }
+    try {
+      await navigateResilient(page, url);
+      if (screenshotManager) {
+        try {
+          screenshotMeta = await screenshotManager.captureScreenshot(
+            page,
+            this.profileId,
+            url,
+            viewport,
+            { fullPage: false }
+          );
+        } catch (screenshotErr) {
+          console.warn(`Could not capture screenshot for ${this.profileId}:`, screenshotErr);
+        }
+      }
+      const audit = await page.evaluate(() => {
+        const describeEl = (el) => {
+          const tag = el.tagName.toLowerCase();
+          const id = el.id ? `#${el.id}` : "";
+          return `${tag}${id}`;
+        };
+        const forcedColorsMatched = window.matchMedia("(forced-colors: active)").matches;
+        const missingOutlineControls = [];
+        const controls = Array.from(
+          document.querySelectorAll('a, button, input, select, textarea, [role="button"]')
+        );
+        for (const el of controls) {
+          if (missingOutlineControls.length >= 6) break;
+          const rect = el.getBoundingClientRect();
+          if (rect.width === 0 || rect.height === 0) continue;
+          const cs = window.getComputedStyle(el);
+          const outlineSuppressed = cs.outlineStyle === "none";
+          const borderWidth = parseFloat(cs.borderTopWidth || "0") + parseFloat(cs.borderRightWidth || "0") + parseFloat(cs.borderBottomWidth || "0") + parseFloat(cs.borderLeftWidth || "0");
+          if (outlineSuppressed && borderWidth === 0) {
+            missingOutlineControls.push(describeEl(el));
+          }
+        }
+        const hardcodedSvgSelectors = [];
+        for (const svg of Array.from(document.querySelectorAll("svg"))) {
+          if (hardcodedSvgSelectors.length >= 6) break;
+          const shapes = Array.from(svg.querySelectorAll("path, circle, rect, polygon, line"));
+          const usesHardcoded = [svg, ...shapes].some((node) => {
+            const fill = (node.getAttribute("fill") || "").trim().toLowerCase();
+            const stroke = (node.getAttribute("stroke") || "").trim().toLowerCase();
+            const badFill = fill !== "" && fill !== "none" && fill !== "currentcolor" && !fill.startsWith("url(");
+            const badStroke = stroke !== "" && stroke !== "none" && stroke !== "currentcolor" && !stroke.startsWith("url(");
+            return badFill || badStroke;
+          });
+          if (usesHardcoded) {
+            hardcodedSvgSelectors.push(describeEl(svg));
+          }
+        }
+        const boxShadowOnlyContainers = [];
+        for (const el of Array.from(
+          document.querySelectorAll("div, section, article, aside, nav")
+        )) {
+          if (boxShadowOnlyContainers.length >= 5) break;
+          const rect = el.getBoundingClientRect();
+          if (rect.width < 40 || rect.height < 40) continue;
+          const cs = window.getComputedStyle(el);
+          const hasShadow = cs.boxShadow && cs.boxShadow !== "none";
+          const borderWidth = parseFloat(cs.borderTopWidth || "0");
+          if (hasShadow && borderWidth === 0) {
+            boxShadowOnlyContainers.push(describeEl(el));
+          }
+        }
+        return {
+          forcedColorsMatched,
+          missingOutlineControls,
+          hardcodedSvgSelectors,
+          boxShadowOnlyContainers
+        };
+      });
+      if (audit.missingOutlineControls.length > 0) {
+        findings.push(
+          buildProfileFinding({
+            id: `${this.profileId}-outline-suppressed`,
+            profileId: this.profileId,
+            severity: "warning",
+            category: "accessibility",
+            message: `${audit.missingOutlineControls.length} control(s) suppress outlines with zero border in forced-colors mode`,
+            location: { selector: audit.missingOutlineControls[0] },
+            details: { controls: audit.missingOutlineControls },
+            evidence: audit.missingOutlineControls.slice(0, 5).map((selector) => ({
+              kind: "dom",
+              selector,
+              snippet: sanitizeUntrusted(
+                `${selector}: outline-style: none with 0px border disappears in High Contrast`
+              )
+            }))
+          })
+        );
+      }
+      if (audit.hardcodedSvgSelectors.length > 0) {
+        findings.push(
+          buildProfileFinding({
+            id: `${this.profileId}-hardcoded-svg`,
+            profileId: this.profileId,
+            severity: "info",
+            category: "browser-compatibility",
+            message: `${audit.hardcodedSvgSelectors.length} inline <svg> element(s) use hardcoded fill/stroke instead of currentColor`,
+            location: { selector: audit.hardcodedSvgSelectors[0] },
+            evidence: audit.hardcodedSvgSelectors.slice(0, 5).map((selector) => ({
+              kind: "dom",
+              selector,
+              snippet: sanitizeUntrusted(`${selector}: hardcoded SVG fill/stroke`)
+            }))
+          })
+        );
+      }
+      if (audit.boxShadowOnlyContainers.length > 0) {
+        findings.push(
+          buildProfileFinding({
+            id: `${this.profileId}-box-shadow-boundaries`,
+            profileId: this.profileId,
+            severity: "info",
+            category: "browser-compatibility",
+            message: `${audit.boxShadowOnlyContainers.length} container(s) rely solely on box-shadow without a transparent/solid border`,
+            location: { selector: audit.boxShadowOnlyContainers[0] },
+            evidence: audit.boxShadowOnlyContainers.slice(0, 5).map((selector) => ({
+              kind: "dom",
+              selector,
+              snippet: sanitizeUntrusted(
+                `${selector}: add 1px solid transparent border for High Contrast`
+              )
+            }))
+          })
+        );
+      }
+      if (consoleErrors.length > 0) {
+        findings.push(
+          buildProfileFinding({
+            id: `${this.profileId}-console-errors`,
+            profileId: this.profileId,
+            severity: "error",
+            category: "browser-compatibility",
+            message: `${consoleErrors.length} runtime error(s) in forced-colors mode`,
+            evidence: consoleErrors.slice(0, 5).map((text) => ({
+              kind: "console",
+              level: "error",
+              text: sanitizeUntrusted(text)
+            }))
+          })
+        );
+      }
+    } catch (error) {
+      findings.push(
+        buildProfileFinding({
+          id: `${this.profileId}-execution-error`,
+          profileId: this.profileId,
+          severity: "error",
+          category: "execution",
+          message: `Forced colors profile error: ${error instanceof Error ? error.message : String(error)}`,
+          evidence: executionErrorEvidence(error instanceof Error ? error.message : String(error))
+        })
+      );
+    } finally {
+      if (typeof page.off === "function") {
+        page.off("console", onConsole);
+        page.off("pageerror", onPageError);
+      }
+      await context.close();
+    }
+    const endTime = Date.now();
+    return {
+      profileId: this.profileId,
+      profileName: this.profileName,
+      success: findings.filter((f) => f.severity === "error").length === 0,
+      startTime,
+      endTime,
+      duration: endTime - startTime,
+      findings,
+      screenshots: screenshotMeta ? [screenshotMeta] : [],
+      metadata: {
+        browserEngine: "chromium",
+        browserVersion: browser.version() || "unknown",
+        nodeVersion: process.version
+      }
+    };
+  }
+};
+
+// src/profiles/browser-zoom-reflow.ts
+var BrowserZoomReflowProfile = class {
+  constructor(profileId = "browser-zoom-reflow", profileName = "Browser - 200% Zoom & Reflow") {
+    this.profileId = profileId;
+    this.profileName = profileName;
+  }
+  async execute(browser, url, profileContext, screenshotManager) {
+    const startTime = Date.now();
+    const findings = [];
+    const viewport = profileContext?.viewport ?? {
+      width: 320,
+      height: 640,
+      deviceScaleFactor: 1,
+      isMobile: true,
+      hasTouch: true
+    };
+    let screenshotMeta = null;
+    const context = await browser.newContext({
+      viewport: { width: viewport.width, height: viewport.height },
+      deviceScaleFactor: viewport.deviceScaleFactor ?? 1
+    });
+    const page = await context.newPage();
+    try {
+      await navigateResilient(page, url);
+      if (screenshotManager) {
+        try {
+          screenshotMeta = await screenshotManager.captureScreenshot(
+            page,
+            this.profileId,
+            url,
+            viewport,
+            { fullPage: false }
+          );
+        } catch (screenshotErr) {
+          console.warn(`Could not capture screenshot for ${this.profileId}:`, screenshotErr);
+        }
+      }
+      const audit = await page.evaluate(() => {
+        const describeEl = (el) => {
+          const tag = el.tagName.toLowerCase();
+          const id = el.id ? `#${el.id}` : "";
+          return `${tag}${id}`;
+        };
+        const reflowOverflowPx = Math.max(
+          0,
+          Math.round(document.documentElement.scrollWidth - document.documentElement.clientWidth)
+        );
+        const offscreenControls = [];
+        for (const el of Array.from(
+          document.querySelectorAll('a, button, input, select, textarea, [role="button"]')
+        )) {
+          if (offscreenControls.length >= 6) break;
+          const rect = el.getBoundingClientRect();
+          if (rect.width === 0 || rect.height === 0) continue;
+          if (rect.right > document.documentElement.clientWidth + 4 || rect.left < -4) {
+            offscreenControls.push(describeEl(el));
+          }
+        }
+        const prevFontSize = document.documentElement.style.fontSize;
+        document.documentElement.style.fontSize = "200%";
+        const clippedTextContainersAfterZoom = [];
+        for (const el of Array.from(
+          document.querySelectorAll("p, div, span, a, button, h1, h2, h3, label, li")
+        )) {
+          if (clippedTextContainersAfterZoom.length >= 6) break;
+          if ((el.textContent || "").trim().length < 5) continue;
+          const rect = el.getBoundingClientRect();
+          if (rect.width === 0 || rect.height === 0) continue;
+          const cs = window.getComputedStyle(el);
+          if ((cs.overflow === "hidden" || cs.overflowY === "hidden" || cs.overflowX === "hidden") && (el.scrollHeight > el.clientHeight + 8 || el.scrollWidth > el.clientWidth + 8)) {
+            clippedTextContainersAfterZoom.push(describeEl(el));
+          }
+        }
+        const zoomOverflowPx = Math.max(
+          0,
+          Math.round(document.documentElement.scrollWidth - document.documentElement.clientWidth)
+        );
+        document.documentElement.style.fontSize = prevFontSize;
+        return {
+          reflowOverflowPx,
+          offscreenControls,
+          clippedTextContainersAfterZoom,
+          zoomOverflowPx
+        };
+      });
+      if (audit.reflowOverflowPx > 2) {
+        findings.push(
+          buildProfileFinding({
+            id: `${this.profileId}-reflow-overflow`,
+            profileId: this.profileId,
+            severity: audit.reflowOverflowPx > 40 ? "error" : "warning",
+            category: "accessibility",
+            message: `WCAG 1.4.10 Reflow failure: ${audit.reflowOverflowPx}px horizontal overflow at 320px width`,
+            evidence: [
+              {
+                kind: "metric",
+                name: "reflowHorizontalOverflowPx",
+                value: audit.reflowOverflowPx,
+                unit: "px",
+                threshold: 2
+              }
+            ]
+          })
+        );
+      }
+      if (audit.offscreenControls.length > 0) {
+        findings.push(
+          buildProfileFinding({
+            id: `${this.profileId}-offscreen-controls`,
+            profileId: this.profileId,
+            severity: "warning",
+            category: "layout",
+            message: `${audit.offscreenControls.length} interactive control(s) overflow outside the 320px viewport`,
+            location: { selector: audit.offscreenControls[0] },
+            evidence: audit.offscreenControls.slice(0, 5).map((selector) => ({
+              kind: "dom",
+              selector,
+              snippet: sanitizeUntrusted(`${selector} clipped horizontally at 320px width`)
+            }))
+          })
+        );
+      }
+      if (audit.clippedTextContainersAfterZoom.length > 0) {
+        findings.push(
+          buildProfileFinding({
+            id: `${this.profileId}-zoom-clipped-text`,
+            profileId: this.profileId,
+            severity: "warning",
+            category: "accessibility",
+            message: `WCAG 1.4.4 Text Resize failure: ${audit.clippedTextContainersAfterZoom.length} container(s) clip text at 200% zoom`,
+            location: { selector: audit.clippedTextContainersAfterZoom[0] },
+            evidence: audit.clippedTextContainersAfterZoom.slice(0, 5).map((selector) => ({
+              kind: "dom",
+              selector,
+              snippet: sanitizeUntrusted(
+                `${selector}: text overflows overflow:hidden box when scaled to 200%`
+              )
+            }))
+          })
+        );
+      }
+      if (audit.zoomOverflowPx > audit.reflowOverflowPx + 10) {
+        findings.push(
+          buildProfileFinding({
+            id: `${this.profileId}-zoom-overflow`,
+            profileId: this.profileId,
+            severity: "warning",
+            category: "accessibility",
+            message: `200% text scaling increased horizontal overflow to ${audit.zoomOverflowPx}px`,
+            evidence: [
+              {
+                kind: "metric",
+                name: "zoom200HorizontalOverflowPx",
+                value: audit.zoomOverflowPx,
+                unit: "px",
+                threshold: 10
+              }
+            ]
+          })
+        );
+      }
+    } catch (error) {
+      findings.push(
+        buildProfileFinding({
+          id: `${this.profileId}-execution-error`,
+          profileId: this.profileId,
+          severity: "error",
+          category: "execution",
+          message: `Zoom & reflow profile error: ${error instanceof Error ? error.message : String(error)}`,
+          evidence: executionErrorEvidence(error instanceof Error ? error.message : String(error))
+        })
+      );
+    } finally {
+      await context.close();
+    }
+    const endTime = Date.now();
+    return {
+      profileId: this.profileId,
+      profileName: this.profileName,
+      success: findings.filter((f) => f.severity === "error").length === 0,
+      startTime,
+      endTime,
+      duration: endTime - startTime,
+      findings,
+      screenshots: screenshotMeta ? [screenshotMeta] : [],
+      metadata: {
+        browserEngine: "chromium",
+        browserVersion: browser.version() || "unknown",
+        nodeVersion: process.version
+      }
+    };
+  }
+};
+
+// src/profiles/browser-privacy-strict.ts
+var BrowserPrivacyStrictProfile = class {
+  constructor(profileId = "browser-privacy-strict", profileName = "Browser - Strict Privacy") {
+    this.profileId = profileId;
+    this.profileName = profileName;
+  }
+  async execute(browser, url, profileContext, screenshotManager) {
+    const startTime = Date.now();
+    const findings = [];
+    const pageErrors = [];
+    const consoleErrors = [];
+    const viewport = profileContext?.viewport ?? {
+      width: 1280,
+      height: 800,
+      deviceScaleFactor: 1,
+      isMobile: false,
+      hasTouch: false
+    };
+    let screenshotMeta = null;
+    const context = await browser.newContext({
+      viewport: { width: viewport.width, height: viewport.height },
+      serviceWorkers: "block"
+    });
+    if (typeof context.addInitScript === "function") {
+      await context.addInitScript(() => {
+        const deny = (kind) => () => {
+          throw new DOMException(`${kind} access denied by strict privacy policy`, "SecurityError");
+        };
+        try {
+          Object.defineProperty(window, "localStorage", {
+            configurable: true,
+            get: deny("localStorage")
+          });
+          Object.defineProperty(window, "sessionStorage", {
+            configurable: true,
+            get: deny("sessionStorage")
+          });
+        } catch {
+        }
+      });
+    }
+    const page = await context.newPage();
+    const onPageError = (err) => {
+      pageErrors.push(err.message || String(err));
+    };
+    const onConsole = (msg) => {
+      if (msg.type() === "error") {
+        consoleErrors.push(msg.text());
+      }
+    };
+    page.on("pageerror", onPageError);
+    page.on("console", onConsole);
+    try {
+      await navigateResilient(page, url);
+      if (screenshotManager) {
+        try {
+          screenshotMeta = await screenshotManager.captureScreenshot(
+            page,
+            this.profileId,
+            url,
+            viewport,
+            { fullPage: false }
+          );
+        } catch (screenshotErr) {
+          console.warn(`Could not capture screenshot for ${this.profileId}:`, screenshotErr);
+        }
+      }
+      const audit = await page.evaluate(() => {
+        let storageBlockedActive = false;
+        try {
+          void window.localStorage;
+        } catch {
+          storageBlockedActive = true;
+        }
+        const textLength = (document.body?.innerText || "").trim().length;
+        return { textLength, storageBlockedActive };
+      });
+      if (pageErrors.length > 0) {
+        findings.push(
+          buildProfileFinding({
+            id: `${this.profileId}-uncaught-storage-crash`,
+            profileId: this.profileId,
+            severity: "error",
+            category: "resilience",
+            message: `${pageErrors.length} uncaught runtime crash(es) when Web Storage is blocked (strict privacy / ITP)`,
+            details: { pageErrors, storageBlockedActive: audit.storageBlockedActive },
+            evidence: pageErrors.slice(0, 5).map((text) => ({
+              kind: "console",
+              level: "error",
+              text: sanitizeUntrusted(text)
+            }))
+          })
+        );
+      }
+      if (audit.textLength < 20) {
+        findings.push(
+          buildProfileFinding({
+            id: `${this.profileId}-blank-render`,
+            profileId: this.profileId,
+            severity: "error",
+            category: "resilience",
+            message: `Blank or minimal render (${audit.textLength} chars) when storage & service workers are blocked`,
+            evidence: [
+              {
+                kind: "dom",
+                selector: "body",
+                snippet: sanitizeUntrusted(
+                  `body.innerText length ${audit.textLength} (< 20 chars) under strict privacy mode`
+                )
+              }
+            ]
+          })
+        );
+      }
+      if (consoleErrors.length > 0) {
+        findings.push(
+          buildProfileFinding({
+            id: `${this.profileId}-console-errors`,
+            profileId: this.profileId,
+            severity: "warning",
+            category: "browser-compatibility",
+            message: `${consoleErrors.length} console error(s) logged when Web Storage is unavailable`,
+            evidence: consoleErrors.slice(0, 5).map((text) => ({
+              kind: "console",
+              level: "error",
+              text: sanitizeUntrusted(text)
+            }))
+          })
+        );
+      }
+    } catch (error) {
+      findings.push(
+        buildProfileFinding({
+          id: `${this.profileId}-execution-error`,
+          profileId: this.profileId,
+          severity: "error",
+          category: "execution",
+          message: `Strict privacy profile error: ${error instanceof Error ? error.message : String(error)}`,
+          evidence: executionErrorEvidence(error instanceof Error ? error.message : String(error))
+        })
+      );
+    } finally {
+      if (typeof page.off === "function") {
+        page.off("pageerror", onPageError);
+        page.off("console", onConsole);
+      }
+      await context.close();
+    }
+    const endTime = Date.now();
+    return {
+      profileId: this.profileId,
+      profileName: this.profileName,
+      success: findings.filter((f) => f.severity === "error").length === 0,
+      startTime,
+      endTime,
+      duration: endTime - startTime,
+      findings,
+      screenshots: screenshotMeta ? [screenshotMeta] : [],
+      metadata: {
+        browserEngine: "chromium",
+        browserVersion: browser.version() || "unknown",
+        nodeVersion: process.version
+      }
+    };
+  }
+};
+
+// src/profiles/browser-print.ts
+var BrowserPrintProfile = class {
+  constructor(profileId = "browser-print", profileName = "Browser - Print Media") {
+    this.profileId = profileId;
+    this.profileName = profileName;
+  }
+  async execute(page, url) {
+    const startTime = Date.now();
+    const findings = [];
+    try {
+      await navigateResilient(page, url);
+      await page.emulateMedia({ media: "print" });
+      const audit = await page.evaluate(() => {
+        const describeEl = (el) => {
+          const tag = el.tagName.toLowerCase();
+          const id = el.id ? `#${el.id}` : "";
+          return `${tag}${id}`;
+        };
+        const visibleTextLength = (document.body?.innerText || "").trim().length;
+        const scrollWidthPx = Math.round(document.documentElement.scrollWidth || 0);
+        const fixedElementSelectors = [];
+        for (const el of Array.from(document.querySelectorAll("*"))) {
+          if (fixedElementSelectors.length >= 6) break;
+          const cs = window.getComputedStyle(el);
+          if (cs.position === "fixed" && cs.display !== "none" && cs.visibility !== "hidden") {
+            fixedElementSelectors.push(describeEl(el));
+          }
+        }
+        const brokenImageSrcs = [];
+        for (const img of Array.from(document.querySelectorAll("img"))) {
+          if (brokenImageSrcs.length >= 6) break;
+          const cs = window.getComputedStyle(img);
+          if (cs.display === "none" || cs.visibility === "hidden") continue;
+          if (img.complete && img.naturalWidth === 0) {
+            brokenImageSrcs.push((img.getAttribute("src") || "(no src)").slice(0, 120));
+          }
+        }
+        return {
+          visibleTextLength,
+          scrollWidthPx,
+          fixedElementSelectors,
+          brokenImageSrcs
+        };
+      });
+      if (audit.visibleTextLength < 20) {
+        findings.push(
+          buildProfileFinding({
+            id: `${this.profileId}-empty-print`,
+            profileId: this.profileId,
+            severity: "error",
+            category: "browser-compatibility",
+            message: `Print view renders empty/hidden content (${audit.visibleTextLength} visible chars under @media print)`,
+            evidence: [
+              {
+                kind: "dom",
+                selector: "body",
+                snippet: sanitizeUntrusted(
+                  `Visible print text length ${audit.visibleTextLength} chars (< 20 threshold)`
+                )
+              }
+            ]
+          })
+        );
+      }
+      if (audit.scrollWidthPx > 794) {
+        findings.push(
+          buildProfileFinding({
+            id: `${this.profileId}-print-overflow`,
+            profileId: this.profileId,
+            severity: "warning",
+            category: "layout",
+            message: `Print layout width (${audit.scrollWidthPx}px) exceeds 794px A4/Letter page width and may clip right edge`,
+            evidence: [
+              {
+                kind: "metric",
+                name: "printScrollWidthPx",
+                value: audit.scrollWidthPx,
+                unit: "px",
+                threshold: 794
+              }
+            ]
+          })
+        );
+      }
+      if (audit.fixedElementSelectors.length > 0) {
+        findings.push(
+          buildProfileFinding({
+            id: `${this.profileId}-fixed-in-print`,
+            profileId: this.profileId,
+            severity: "info",
+            category: "layout",
+            message: `${audit.fixedElementSelectors.length} position:fixed element(s) remain active under @media print and may overlap printed text`,
+            location: { selector: audit.fixedElementSelectors[0] },
+            evidence: audit.fixedElementSelectors.slice(0, 5).map((selector) => ({
+              kind: "dom",
+              selector,
+              snippet: sanitizeUntrusted(`${selector} stays position:fixed in @media print`)
+            }))
+          })
+        );
+      }
+      if (audit.brokenImageSrcs.length > 0) {
+        findings.push(
+          buildProfileFinding({
+            id: `${this.profileId}-broken-print-images`,
+            profileId: this.profileId,
+            severity: "warning",
+            category: "images",
+            message: `${audit.brokenImageSrcs.length} broken image(s) visible in print media view`,
+            evidence: audit.brokenImageSrcs.slice(0, 5).map((src) => ({
+              kind: "dom",
+              selector: "img",
+              snippet: sanitizeUntrusted(`Broken image in print view: ${src}`)
+            }))
+          })
+        );
+      }
+    } catch (error) {
+      findings.push(
+        buildProfileFinding({
+          id: `${this.profileId}-execution-error`,
+          profileId: this.profileId,
+          severity: "error",
+          category: "execution",
+          message: `Print media profile error: ${error instanceof Error ? error.message : String(error)}`,
+          evidence: executionErrorEvidence(error instanceof Error ? error.message : String(error))
+        })
+      );
+    } finally {
+      if (typeof page.emulateMedia === "function") {
+        await page.emulateMedia({ media: "screen" }).catch(() => void 0);
+      }
+    }
+    const endTime = Date.now();
+    const browserVersion = page.context().browser()?.version() ?? "unknown";
+    return {
+      profileId: this.profileId,
+      profileName: this.profileName,
+      success: findings.filter((f) => f.severity === "error").length === 0,
+      startTime,
+      endTime,
+      duration: endTime - startTime,
+      findings,
+      screenshots: [],
+      metadata: {
+        browserEngine: "chromium",
+        browserVersion,
+        nodeVersion: process.version
+      }
+    };
+  }
+};
+
 // src/profiles/image-failure.ts
 var ImageFailureProfile = class {
   constructor(profileId, profileName) {
@@ -10016,7 +11223,11 @@ var BROWSER_BASED_PROFILES = /* @__PURE__ */ new Set([
   "reduced-motion",
   "offline",
   "network-resilience",
-  "form-resilience"
+  "form-resilience",
+  "browser-dark-mode",
+  "browser-forced-colors",
+  "browser-zoom-reflow",
+  "browser-privacy-strict"
 ]);
 var VISUAL_DIFF_APPARITIONS = /* @__PURE__ */ new Set([
   "image-failure",
@@ -10024,7 +11235,12 @@ var VISUAL_DIFF_APPARITIONS = /* @__PURE__ */ new Set([
   "js-disabled",
   "reduced-motion",
   "offline",
-  "network-resilience"
+  "network-resilience",
+  "browser-firefox",
+  "browser-webkit",
+  "browser-edge",
+  "browser-dark-mode",
+  "browser-forced-colors"
 ]);
 var HauntViewEngine = class {
   constructor() {
@@ -10385,7 +11601,7 @@ var HauntViewEngine = class {
    */
   async executeProfile(profileId, url, context) {
     let browserType = "chromium";
-    if (profileId === "browser-webkit") {
+    if (profileId === "browser-webkit" || profileId === "browser-mobile-safari") {
       browserType = "webkit";
     } else if (profileId === "browser-firefox") {
       browserType = "firefox";
@@ -10420,6 +11636,38 @@ var HauntViewEngine = class {
       }
       if (profileId === "network-resilience") {
         return new NetworkResilienceProfile(profileId, "Network Resilience").execute(
+          browser,
+          url,
+          context,
+          this.screenshotManager
+        );
+      }
+      if (profileId === "browser-dark-mode") {
+        return new BrowserDarkModeProfile(profileId, "Browser - Dark Mode").execute(
+          browser,
+          url,
+          context,
+          this.screenshotManager
+        );
+      }
+      if (profileId === "browser-forced-colors") {
+        return new BrowserForcedColorsProfile(profileId, "Browser - Forced Colors").execute(
+          browser,
+          url,
+          context,
+          this.screenshotManager
+        );
+      }
+      if (profileId === "browser-zoom-reflow") {
+        return new BrowserZoomReflowProfile(profileId, "Browser - 200% Zoom & Reflow").execute(
+          browser,
+          url,
+          context,
+          this.screenshotManager
+        );
+      }
+      if (profileId === "browser-privacy-strict") {
+        return new BrowserPrivacyStrictProfile(profileId, "Browser - Strict Privacy").execute(
           browser,
           url,
           context,
@@ -10470,6 +11718,10 @@ var HauntViewEngine = class {
         profile = new BrowserLegacyProfile(profileId, "Browser - Legacy");
       } else if (profileId === "browser-webkit") {
         profile = new BrowserWebKitProfile(profileId, "Browser - WebKit");
+      } else if (profileId === "browser-mobile-safari") {
+        profile = new BrowserMobileSafariProfile(profileId, "Browser - Mobile Safari");
+      } else if (profileId === "browser-print") {
+        profile = new BrowserPrintProfile(profileId, "Browser - Print Media");
       } else if (profileId.startsWith("browser-")) {
         profile = new ConsoleErrorsProfile(profileId, `Browser - ${profileId}`);
       } else if (profileId === "image-failure") {

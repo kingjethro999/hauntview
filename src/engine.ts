@@ -40,6 +40,12 @@ import { BrowserFirefoxProfile } from './profiles/browser-firefox';
 import { BrowserEdgeProfile } from './profiles/browser-edge';
 import { BrowserLegacyProfile } from './profiles/browser-legacy';
 import { BrowserWebKitProfile } from './profiles/browser-webkit';
+import { BrowserMobileSafariProfile } from './profiles/browser-mobile-safari';
+import { BrowserDarkModeProfile } from './profiles/browser-dark-mode';
+import { BrowserForcedColorsProfile } from './profiles/browser-forced-colors';
+import { BrowserZoomReflowProfile } from './profiles/browser-zoom-reflow';
+import { BrowserPrivacyStrictProfile } from './profiles/browser-privacy-strict';
+import { BrowserPrintProfile } from './profiles/browser-print';
 import { ImageFailureProfile } from './profiles/image-failure';
 import { FontFailureProfile } from './profiles/font-failure';
 import { JsDisabledProfile } from './profiles/js-disabled';
@@ -60,6 +66,10 @@ const BROWSER_BASED_PROFILES = new Set([
   'offline',
   'network-resilience',
   'form-resilience',
+  'browser-dark-mode',
+  'browser-forced-colors',
+  'browser-zoom-reflow',
+  'browser-privacy-strict',
 ]);
 
 const VISUAL_DIFF_APPARITIONS = new Set([
@@ -69,6 +79,11 @@ const VISUAL_DIFF_APPARITIONS = new Set([
   'reduced-motion',
   'offline',
   'network-resilience',
+  'browser-firefox',
+  'browser-webkit',
+  'browser-edge',
+  'browser-dark-mode',
+  'browser-forced-colors',
 ]);
 
 /** Profiles that manage their own BrowserContext and accept a Browser instance. */
@@ -517,7 +532,7 @@ export class HauntViewEngine {
     context: ProfileContext
   ): Promise<ProfileResult> {
     let browserType = 'chromium';
-    if (profileId === 'browser-webkit') {
+    if (profileId === 'browser-webkit' || profileId === 'browser-mobile-safari') {
       browserType = 'webkit';
     } else if (profileId === 'browser-firefox') {
       browserType = 'firefox';
@@ -554,6 +569,38 @@ export class HauntViewEngine {
       }
       if (profileId === 'network-resilience') {
         return new NetworkResilienceProfile(profileId, 'Network Resilience').execute(
+          browser,
+          url,
+          context,
+          this.screenshotManager
+        );
+      }
+      if (profileId === 'browser-dark-mode') {
+        return new BrowserDarkModeProfile(profileId, 'Browser - Dark Mode').execute(
+          browser,
+          url,
+          context,
+          this.screenshotManager
+        );
+      }
+      if (profileId === 'browser-forced-colors') {
+        return new BrowserForcedColorsProfile(profileId, 'Browser - Forced Colors').execute(
+          browser,
+          url,
+          context,
+          this.screenshotManager
+        );
+      }
+      if (profileId === 'browser-zoom-reflow') {
+        return new BrowserZoomReflowProfile(profileId, 'Browser - 200% Zoom & Reflow').execute(
+          browser,
+          url,
+          context,
+          this.screenshotManager
+        );
+      }
+      if (profileId === 'browser-privacy-strict') {
+        return new BrowserPrivacyStrictProfile(profileId, 'Browser - Strict Privacy').execute(
           browser,
           url,
           context,
@@ -622,6 +669,10 @@ export class HauntViewEngine {
         profile = new BrowserLegacyProfile(profileId, 'Browser - Legacy');
       } else if (profileId === 'browser-webkit') {
         profile = new BrowserWebKitProfile(profileId, 'Browser - WebKit');
+      } else if (profileId === 'browser-mobile-safari') {
+        profile = new BrowserMobileSafariProfile(profileId, 'Browser - Mobile Safari');
+      } else if (profileId === 'browser-print') {
+        profile = new BrowserPrintProfile(profileId, 'Browser - Print Media');
       } else if (profileId.startsWith('browser-')) {
         profile = new ConsoleErrorsProfile(profileId, `Browser - ${profileId}`);
 
