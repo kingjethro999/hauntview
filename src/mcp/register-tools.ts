@@ -11,6 +11,8 @@ import { TestReport } from '../types';
 import { ProfileManager } from '../core/profile-manager';
 import { ReportStore } from '../core/report-store';
 import { SiteCrawler } from '../core/site-crawler';
+import { SneakSessionManager } from '../core/sneak-session';
+import { SneakActionSchema } from '../core/sneak-types';
 import { ReportFactory } from '../reports/factory';
 import { validateTargetUrl } from '../lib/server/url-safety';
 import {
@@ -24,6 +26,34 @@ import {
 const limit = pLimit(1); // One active test run at a time to prevent resource exhaustion
 let engineInstance: HauntViewEngine | null = null;
 const profileManager = new ProfileManager();
+const sneakManager = new SneakSessionManager();
+
+export async function closeAllMcpSneakSessions(): Promise<void> {
+  await sneakManager.closeAll();
+}
+
+function sessionNotFoundResult(sessionId: string) {
+  return {
+    isError: true,
+    content: [
+      {
+        type: 'text' as const,
+        text: JSON.stringify(
+          {
+            ok: false,
+            error: {
+              code: 'SESSION_NOT_FOUND',
+              message: `Sneak session not found: ${sessionId}`,
+              hint: 'Start an interactive browser session first with sneak-start.',
+            },
+          },
+          null,
+          2
+        ),
+      },
+    ],
+  };
+}
 
 async function getEngine(): Promise<HauntViewEngine> {
   if (!engineInstance) {
@@ -760,6 +790,293 @@ export function registerHauntViewTools(server: McpServer): void {
                   summary: crawlReport.summary,
                   worstPages: crawlReport.worstPages,
                   deduplicatedFindings: crawlReport.deduplicatedFindings,
+                },
+              },
+              null,
+              2
+            ),
+          },
+        ],
+      };
+    }
+  );
+
+  // Tool 10: sneak-start
+  server.registerTool(
+    'sneak-start',
+    {
+      description:
+        'Open an interactive stateful Playwright browser session ("The Sneak") with live console/network monitoring so an AI agent can click, fill, inspect, and audit user flows step by step.',
+      inputSchema: {
+        url: z.string().describe('Initial http:// or https:// URL to open'),
+        browser: z
+          .enum(['chromium', 'webkit', 'firefox', 'edge'])
+          .optional()
+          .describe('Browser engine to launch (default: chromium)'),
+        viewport: z
+          .object({
+            width: z.number().int().min(200).max(4096),
+            height: z.number().int().min(200).max(4096),
+          })
+          .optional()
+          .describe('Optional viewport dimensions (default: 1280x800)'),
+        colorScheme: z
+          .enum(['light', 'dark', 'no-preference'])
+          .optional()
+          .describe('Emulate prefers-color-scheme'),
+        reducedMotion: z
+          .enum(['reduce', 'no-preference'])
+          .optional()
+          .describe('Emulate prefers-reduced-motion'),
+        locale: z.string().optional().describe('BCP-47 locale override (e.g. en-US, ar-EG)'),
+        timeoutMs: z
+          .number()
+          .int()
+          .min(1000)
+          .max(60_000)
+          .optional()
+          .describe('Navigation timeout in milliseconds'),
+      },
+    },
+    async (args) => {
+      const urlValidation = validateTargetUrl(args.url, { allowLocal: true });
+      if (!urlValidation.valid || !urlValidation.normalizedUrl) {
+        return {
+          isError: true,
+          content: [
+            {
+              type: 'text' as const,
+              text: JSON.stringify(
+                {
+                  ok: false,
+                  error: {
+                    code: 'INVALID_URL',
+                    message: urlValidation.error ?? 'Target URL failed validation.',
+                    hint: 'Provide a valid public or local http:// or https:// URL.',
+                  },
+                },
+                null,
+                2
+              ),
+            },
+          ],
+        };
+      }
+
+      const summary = await sneakManager.startSession({
+        url: urlValidation.normalizedUrl,
+        browser: args.browser,
+        viewport: args.viewport,
+        colorScheme: args.colorScheme,
+        reducedMotion: args.reducedMotion,
+        locale: args.locale,
+        timeoutMs: args.timeoutMs,
+      });
+
+      return {
+        content: [
+          {
+            type: 'text' as const,
+            text: JSON.stringify({ ok: true, data: summary }, null, 2),
+          },
+        ],
+      };
+    }
+  );
+
+  // Tool 11: sneak-act
+  server.registerTool(
+    'sneak-act',
+    {
+      description:
+        'Execute one deterministic action or an ordered sequence of actions (goto, click, fill, type, press, select, hover, scroll, wait, assert, screenshot, snapshot) inside an active Sneak session with per-step console/network delta feedback.',
+      inputSchema: {
+        sessionId: z.string().min(1).describe('Active Sneak session ID returned by sneak-start'),
+        action: SneakActionSchema.optional().describe('Single deterministic action to perform'),
+        actions: z
+          .array(SneakActionSchema)
+          .optional()
+          .describe('Ordered list of actions to run sequentially'),
+        stopOnFailure: z
+          .boolean()
+          .optional()
+          .describe(
+            'Stop immediately if an action or assertion fails when running actions[] (default: true)'
+          ),
+      },
+    },
+    async (args) => {
+      if (!sneakManager.getSessionSummary(args.sessionId)) {
+        return sessionNotFoundResult(args.sessionId);
+      }
+
+      if (args.actions && args.actions.length > 0) {
+        const result = await sneakManager.runScript(args.sessionId, args.actions, {
+          stopOnFailure: args.stopOnFailure,
+        });
+        return {
+          content: [
+            {
+              type: 'text' as const,
+              text: JSON.stringify({ ok: true, data: result }, null, 2),
+            },
+          ],
+        };
+      }
+
+      if (!args.action) {
+        return {
+          isError: true,
+          content: [
+            {
+              type: 'text' as const,
+              text: JSON.stringify(
+                {
+                  ok: false,
+                  error: {
+                    code: 'INVALID_ACTION',
+                    message: 'Provide either action or actions[] to sneak-act.',
+                    hint: 'Pass { type: "click", selector: "#btn" } or an actions array.',
+                  },
+                },
+                null,
+                2
+              ),
+            },
+          ],
+        };
+      }
+
+      const stepFeedback = await sneakManager.act(args.sessionId, args.action);
+      return {
+        content: [
+          {
+            type: 'text' as const,
+            text: JSON.stringify({ ok: true, data: stepFeedback }, null, 2),
+          },
+        ],
+      };
+    }
+  );
+
+  // Tool 12: sneak-inspect
+  server.registerTool(
+    'sneak-inspect',
+    {
+      description:
+        'Inspect the live DOM inside an active Sneak session: returns URL, title, viewport overflow, semantic landmarks, visible interactive elements with CSS selectors, sanitized text preview, and optional screenshot.',
+      inputSchema: {
+        sessionId: z.string().min(1).describe('Active Sneak session ID'),
+        captureScreenshot: z.boolean().optional().describe('Also save a screenshot artifact'),
+        fullPage: z.boolean().optional().describe('Capture full scrollable page screenshot'),
+        includeText: z
+          .boolean()
+          .optional()
+          .describe('Include sanitized body textPreview (default: true)'),
+      },
+    },
+    async (args) => {
+      if (!sneakManager.getSessionSummary(args.sessionId)) {
+        return sessionNotFoundResult(args.sessionId);
+      }
+      const snapshot = await sneakManager.inspect(args.sessionId, {
+        captureScreenshot: args.captureScreenshot,
+        fullPage: args.fullPage,
+        includeText: args.includeText,
+      });
+      return {
+        content: [
+          {
+            type: 'text' as const,
+            text: JSON.stringify({ ok: true, data: snapshot }, null, 2),
+          },
+        ],
+      };
+    }
+  );
+
+  // Tool 13: sneak-audit
+  server.registerTool(
+    'sneak-audit',
+    {
+      description:
+        'Audit the CURRENT live DOM state of an active Sneak session without reloading — checks captured console errors, failed network requests, horizontal overflow, a11y basics, mobile touch targets, and tabnabbing links with evidence and resilience score.',
+      inputSchema: {
+        sessionId: z.string().min(1).describe('Active Sneak session ID'),
+        checks: z
+          .array(z.enum(['console', 'network', 'overflow', 'a11y', 'security', 'touch']))
+          .optional()
+          .describe('Optional subset of live checks to run (defaults to all)'),
+      },
+    },
+    async (args) => {
+      if (!sneakManager.getSessionSummary(args.sessionId)) {
+        return sessionNotFoundResult(args.sessionId);
+      }
+      const auditResult = await sneakManager.auditCurrentPage(args.sessionId, {
+        checks: args.checks,
+      });
+      return {
+        content: [
+          {
+            type: 'text' as const,
+            text: JSON.stringify({ ok: true, data: auditResult }, null, 2),
+          },
+        ],
+      };
+    }
+  );
+
+  // Tool 14: sneak-close
+  server.registerTool(
+    'sneak-close',
+    {
+      description: 'Close a specific active Sneak browser session or all open Sneak sessions.',
+      inputSchema: {
+        sessionId: z.string().optional().describe('Session ID to close'),
+        closeAll: z.boolean().optional().describe('Close all active Sneak sessions'),
+      },
+    },
+    async (args) => {
+      if (args.closeAll) {
+        await sneakManager.closeAll();
+        return {
+          content: [
+            {
+              type: 'text' as const,
+              text: JSON.stringify(
+                {
+                  ok: true,
+                  data: { closedAll: true, activeSessions: sneakManager.listSessions() },
+                },
+                null,
+                2
+              ),
+            },
+          ],
+        };
+      }
+
+      if (!args.sessionId) {
+        return sessionNotFoundResult('(missing)');
+      }
+
+      const closed = await sneakManager.closeSession(args.sessionId);
+      if (!closed) {
+        return sessionNotFoundResult(args.sessionId);
+      }
+
+      return {
+        content: [
+          {
+            type: 'text' as const,
+            text: JSON.stringify(
+              {
+                ok: true,
+                data: {
+                  sessionId: args.sessionId,
+                  closed: true,
+                  activeSessions: sneakManager.listSessions(),
                 },
               },
               null,
